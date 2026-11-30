@@ -144,13 +144,18 @@ export function AdminPriceListsClient({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl md:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
-          Printer Price Lists &amp; Spec Sheets
-        </h1>
-        <p className="text-xs text-slate-500 font-medium mt-1">
-          Review and approve detailed product specifications, quantity pricing matrices, shipping, and packaging costs submitted by printers.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl md:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+            Printer Price Lists &amp; Spec Sheets
+          </h1>
+          <p className="text-xs text-slate-500 font-medium mt-1">
+            Review and approve Product &amp; Sub-Product pricing matrices submitted by printers.
+          </p>
+        </div>
+        <span className="px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          All Prices Are Inclusive of GST
+        </span>
       </div>
 
       {/* Metrics */}
@@ -342,13 +347,13 @@ export function AdminPriceListsClient({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       <tr>
-                        <td className="p-2.5 font-bold bg-slate-50">Single Side (₹)</td>
+                        <td className="p-2.5 font-bold bg-slate-50">Single Side (₹ incl. GST)</td>
                         {selectedItem.quantityTiers.map((t, i) => (
                           <td key={i} className="p-2.5 text-center">{t.singleSidePrice || '—'}</td>
                         ))}
                       </tr>
                       <tr>
-                        <td className="p-2.5 font-bold bg-slate-50">Double Side (₹)</td>
+                        <td className="p-2.5 font-bold bg-slate-50">Double Side (₹ incl. GST)</td>
                         {selectedItem.quantityTiers.map((t, i) => (
                           <td key={i} className="p-2.5 text-center">{t.doubleSidePrice || '—'}</td>
                         ))}

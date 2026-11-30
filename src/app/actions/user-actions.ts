@@ -28,8 +28,8 @@ export async function getUsers() {
 }
 
 const userStatusSchema = z.object({
-  userId: z.string().uuid(),
-  isActive: z.boolean(),
+    userId: z.string().uuid(),
+    isActive: z.boolean(),
 });
 
 export async function updateUserStatus(data: z.infer<typeof userStatusSchema>) {
@@ -45,8 +45,8 @@ export async function updateUserStatus(data: z.infer<typeof userStatusSchema>) {
 }
 
 const freelancerApprovalSchema = z.object({
-  userId: z.string().uuid(),
-  approvalStatus: z.enum(['pending', 'approved', 'rejected']),
+    userId: z.string().uuid(),
+    approvalStatus: z.enum(['pending', 'approved', 'rejected']),
 });
 
 export async function updateFreelancerApproval(data: z.infer<typeof freelancerApprovalSchema>) {
@@ -66,13 +66,13 @@ export async function updateFreelancerApproval(data: z.infer<typeof freelancerAp
 }
 
 export async function getUserRole() {
-  const session = await getAuthSession();
-  return session?.role;
+    const session = await getAuthSession();
+    return session?.role;
 }
 
 export async function getSession() {
-  const session = await getAuthSession();
-  return session;
+    const session = await getAuthSession();
+    return session;
 }
 
 export async function logout() {
@@ -135,40 +135,40 @@ export async function getUserStats() {
 }
 
 const freelancerProfileSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  phone: z.string().nullable().optional(),
-  profileImage: z.string().nullable().optional(),
-  skills: z.array(z.string()).optional(),
-  experienceYears: z.coerce.number().nullable().optional(),
-  hourlyRate: z.coerce.number().nullable().optional(),
-  portfolioUrl: z.string().nullable().optional(),
-  bio: z.string().nullable().optional(),
-  availabilityStatus: z.enum(['available', 'busy', 'offline']).optional(),
+    name: z.string().min(1, 'Name is required'),
+    phone: z.string().nullable().optional(),
+    profileImage: z.string().nullable().optional(),
+    skills: z.array(z.string()).optional(),
+    experienceYears: z.coerce.number().nullable().optional(),
+    hourlyRate: z.coerce.number().nullable().optional(),
+    portfolioUrl: z.string().nullable().optional(),
+    bio: z.string().nullable().optional(),
+    availabilityStatus: z.enum(['available', 'busy', 'offline']).optional(),
 });
 
 export async function updateFreelancerProfile(data: z.infer<typeof freelancerProfileSchema>) {
-  const session = await getAuthSession();
-  if (!session?.sub || session.role !== 'freelancer') {
-    throw new Error('Unauthorized');
-  }
+    const session = await getAuthSession();
+    if (!session?.sub || session.role !== 'freelancer') {
+        throw new Error('Unauthorized');
+    }
 
-  const validated = freelancerProfileSchema.parse(data);
+    const validated = freelancerProfileSchema.parse(data);
 
-  await db.update(users)
-    .set({
-      name: validated.name,
-      phone: validated.phone || null,
-      profileImage: validated.profileImage || null,
-      skills: validated.skills || [],
-      experienceYears: validated.experienceYears || null,
-      hourlyRate: validated.hourlyRate ? validated.hourlyRate.toString() : null,
-      portfolioUrl: validated.portfolioUrl || null,
-      bio: validated.bio || null,
-      availabilityStatus: validated.availabilityStatus || 'available',
-      updatedAt: new Date()
-    })
-    .where(eq(users.id, session.sub));
+    await db.update(users)
+        .set({
+            name: validated.name,
+            phone: validated.phone || null,
+            profileImage: validated.profileImage || null,
+            skills: validated.skills || [],
+            experienceYears: validated.experienceYears || null,
+            hourlyRate: validated.hourlyRate ? validated.hourlyRate.toString() : null,
+            portfolioUrl: validated.portfolioUrl || null,
+            bio: validated.bio || null,
+            availabilityStatus: validated.availabilityStatus || 'available',
+            updatedAt: new Date()
+        })
+        .where(eq(users.id, session.sub));
 
-  revalidatePath('/freelancer/profile');
-  return { success: true };
+    revalidatePath('/freelancer/profile');
+    return { success: true };
 }

@@ -36,6 +36,7 @@ import { CartSheet } from '@/components/cart/cart-sheet';
 import { NoticeSlider } from '@/components/layout/notice-slider';
 import { cn, resolveImagePath } from '@/lib/utils';
 import { getProducts } from '@/app/actions/product-actions';
+import { getPublicCollections } from '@/app/actions/collection-actions';
 import { MainMenuDrawer } from '@/components/layout/main-menu-drawer';
 import NextImage from 'next/image';
 
@@ -68,6 +69,7 @@ export function Navbar() {
   const [loading, setLoading] = React.useState(true);
   const [scrolled, setScrolled] = React.useState(false);
   const [productsData, setProductsData] = React.useState<any[]>([]);
+  const [collectionsData, setCollectionsData] = React.useState<any[]>([]);
   const [activeCatIdx, setActiveCatIdx] = React.useState(0);
 
   const [openMenu, setOpenMenu] = React.useState<string | null>(null);
@@ -87,6 +89,13 @@ export function Navbar() {
         setProductsData(data.filter((p) => p.isActive));
       }
     });
+    getPublicCollections()
+      .then((cols: any[]) => {
+        if (Array.isArray(cols)) {
+          setCollectionsData(cols.filter((c) => c.isActive !== false));
+        }
+      })
+      .catch(() => {});
 
     const onScroll = () => setScrolled(window.scrollY > 8);
     window.addEventListener('scroll', onScroll);
@@ -517,8 +526,8 @@ export function Navbar() {
         {/* ── TIER 3: ROUNDED FLOATING NAVIGATION RIBBON ── */}
         <div className="hidden lg:block bg-gradient-to-b from-[#091642] via-[#091642]/80 to-transparent pb-2 px-4 lg:px-8">
           <div className="bg-white/95 backdrop-blur-md border border-slate-200/80 text-[#091642] rounded-full shadow-lg shadow-[#091642]/10 px-3 flex items-center justify-between h-[52px]">
-            {/* Left: Rounded "Shop Product ▾" Pill Button */}
-            <div className="flex items-center gap-2 xl:gap-3 h-full min-w-0">
+            {/* Left: Rounded "Shop Product ▾" Pill Button + Nav Links */}
+            <div className="flex items-center gap-1.5 xl:gap-2.5 h-full min-w-0">
               <div
                 className="relative flex items-center flex-shrink-0"
                 onMouseEnter={() => setIsCatMenuOpen(true)}
@@ -536,7 +545,7 @@ export function Navbar() {
                   <ChevronDown className={cn('w-3.5 h-3.5 transition-transform text-white/80', isCatMenuOpen && 'rotate-180')} />
                 </button>
 
-                {/* Dropdown Menu */}
+                {/* Collections & Products Dropdown */}
                 <AnimatePresence>
                   {isCatMenuOpen && (
                     <motion.div
@@ -544,18 +553,46 @@ export function Navbar() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 8 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute top-full left-0 mt-2 w-72 bg-white rounded-3xl shadow-2xl border border-slate-200/80 py-3 z-50 overflow-hidden"
+                      className="absolute top-full left-0 mt-2 w-80 bg-white rounded-3xl shadow-2xl border border-slate-200/80 py-3 z-50 overflow-hidden"
                     >
-                      <div className="px-4 pb-2 border-b border-gray-100 flex items-center justify-between">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-400">All Categories</span>
-                        <Link href="/products" className="text-[10px] font-bold text-[#f07000] hover:underline">View All →</Link>
+                      {collectionsData.length > 0 && (
+                        <>
+                          <div className="px-4 pb-2 border-b border-gray-100 flex items-center justify-between">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-purple-600">Product Collections</span>
+                            <Link href="/products" onClick={() => setIsCatMenuOpen(false)} className="text-[10px] font-bold text-[#f07000] hover:underline">View All →</Link>
+                          </div>
+                          <div className="py-1.5 max-h-[200px] overflow-y-auto border-b border-gray-100">
+                            {collectionsData.map((col) => {
+                              const count = productsData.filter((p) => p.collectionId === col.id).length;
+                              return (
+                                <Link
+                                  key={col.id}
+                                  href={`/products?collection=${encodeURIComponent(col.slug)}`}
+                                  onClick={() => setIsCatMenuOpen(false)}
+                                  className="flex items-center justify-between mx-2 px-3 py-2 rounded-2xl hover:bg-purple-50 text-xs font-bold text-slate-800 hover:text-purple-700 transition-colors"
+                                >
+                                  <span>{col.name}</span>
+                                  <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">
+                                    {count}
+                                  </span>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+
+                      <div className="px-4 pt-2 pb-1.5 flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-gray-400">All Products</span>
+                        <Link href="/products" onClick={() => setIsCatMenuOpen(false)} className="text-[10px] font-bold text-[#f07000] hover:underline">Catalog →</Link>
                       </div>
-                      <div className="py-1 max-h-[360px] overflow-y-auto">
+                      <div className="py-1 max-h-[240px] overflow-y-auto">
                         {activeProductsList.slice(0, 10).map((prod) => (
                           <Link
                             key={prod.id}
                             href={`/products?category=${encodeURIComponent(prod.name)}`}
-                            className="flex items-center justify-between mx-2 px-3 py-2 rounded-2xl hover:bg-[#091642]/5 text-xs font-bold text-gray-700 hover:text-[#091642] transition-colors"
+                            onClick={() => setIsCatMenuOpen(false)}
+                            className="flex items-center justify-between mx-2 px-3 py-2 rounded-2xl hover:bg-[#091642]/5 text-xs font-semibold text-gray-700 hover:text-[#091642] transition-colors"
                           >
                             <span>{prod.name}</span>
                             <ChevronRight className="w-3.5 h-3.5 text-gray-300" />
@@ -568,45 +605,205 @@ export function Navbar() {
               </div>
 
               {/* Main Nav Links */}
-              <nav className="flex items-center gap-1 xl:gap-1.5 2xl:gap-2 text-[11px] xl:text-xs font-bold uppercase tracking-wider text-[#091642] whitespace-nowrap">
+              <nav className="flex items-center gap-0.5 xl:gap-1 text-[11px] font-bold uppercase tracking-wide text-[#091642] whitespace-nowrap">
                 <Link
                   href="/"
                   className={cn(
-                    'transition-all flex items-center gap-1.5 px-3 py-1.5 rounded-full',
+                    'transition-all flex items-center gap-1 px-2.5 py-1.5 rounded-full',
                     pathname === '/' ? 'bg-orange-50 text-[#f07000] font-black' : 'hover:bg-slate-100 hover:text-[#f07000]'
                   )}
                 >
                   <span>Home</span>
                   {pathname === '/' && <span className="w-1.5 h-1.5 rounded-full bg-[#f07000]" />}
                 </Link>
-                <Link href="/products" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  All Products
-                </Link>
-                <Link href="/products?type=direct" className="hover:bg-slate-100 hover:text-[#f07000] transition-all flex items-center gap-1.5 px-3 py-1.5 rounded-full">
-                  <span>Direct Selling</span>
-                  <span className="bg-[#f07000] text-white text-[9px] px-1.5 py-0.5 rounded-full font-black leading-none">HOT</span>
-                </Link>
-                <Link href="/templates" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  Templates
-                </Link>
-                <Link href="/contests" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  Contests
-                </Link>
-                <Link href="/printer-registration" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  Printers
-                </Link>
-                <Link href="/freelancer-registration" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  Designers
-                </Link>
-                <Link href="/contact" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-3 py-1.5 rounded-full">
-                  Contact
-                </Link>
+
+                {/* Dynamic Product Collection Dropdowns (or All Products fallback) */}
+                {collectionsData.length > 0 ? (
+                  collectionsData.slice(0, 3).map((col) => {
+                    const colProducts = productsData.filter((p) => p.collectionId === col.id);
+                    const menuKey = `col-${col.id}`;
+                    return (
+                      <div
+                        key={col.id}
+                        className="relative"
+                        onMouseEnter={() => enter(menuKey)}
+                        onMouseLeave={leave}
+                      >
+                        <Link
+                          href={`/products?collection=${encodeURIComponent(col.slug)}`}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-slate-100 hover:text-[#f07000] transition-all"
+                        >
+                          <span>{col.name}</span>
+                          <ChevronDown className="w-3 h-3 text-[#f07000]" />
+                        </Link>
+                        {openMenu === menuKey && colProducts.length > 0 && (
+                          <div className="absolute top-full left-0 mt-2 w-64 bg-white rounded-3xl shadow-2xl border border-slate-200/80 py-2.5 z-50">
+                            <div className="px-4 pb-1.5 border-b border-slate-100 flex items-center justify-between">
+                              <span className="text-[10px] font-black uppercase text-purple-600">{col.name}</span>
+                              <Link href={`/products?collection=${encodeURIComponent(col.slug)}`} onClick={close} className="text-[10px] font-bold text-[#f07000] hover:underline">
+                                All →
+                              </Link>
+                            </div>
+                            <div className="py-1 max-h-64 overflow-y-auto">
+                              {colProducts.map((p) => (
+                                <Link
+                                  key={p.id}
+                                  href={`/design/${p.slug}/start`}
+                                  onClick={close}
+                                  className="flex items-center justify-between mx-2 px-3 py-2 rounded-2xl hover:bg-purple-50 text-xs font-semibold text-slate-700 hover:text-purple-800 normal-case"
+                                >
+                                  <span>{p.name}</span>
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                                </Link>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <Link href="/products" className="hover:bg-slate-100 hover:text-[#f07000] transition-all px-2.5 py-1.5 rounded-full">
+                    All Products
+                  </Link>
+                )}
+
+                {/* CREATIVE HUB MEGA-DROPDOWN */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => enter('creative-hub')}
+                  onMouseLeave={leave}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu(openMenu === 'creative-hub' ? null : 'creative-hub')}
+                    className={cn(
+                      'flex items-center gap-1 px-2.5 py-1.5 rounded-full transition-all uppercase cursor-pointer',
+                      openMenu === 'creative-hub' ? 'bg-purple-50 text-purple-700' : 'hover:bg-slate-100 hover:text-[#f07000]'
+                    )}
+                  >
+                    <span>Creative Hub</span>
+                    <ChevronDown className="w-3 h-3 text-[#f07000]" />
+                  </button>
+
+                  {openMenu === 'creative-hub' && (
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-[560px] bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-4 z-50 grid grid-cols-[200px_1fr] gap-4 normal-case">
+                      <div className="rounded-2xl bg-gradient-to-br from-purple-50 via-white to-indigo-50 border border-purple-100 p-4 flex flex-col justify-between">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white flex items-center justify-center shadow-md mb-3">
+                          <PenTool className="w-6 h-6" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <h4 className="text-sm font-black text-purple-900">Creative Hub</h4>
+                          <p className="text-[11px] text-slate-600 leading-relaxed font-normal">
+                            Design, collaborate, compete and get your print-ready files verified in one place.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        {[
+                          { label: 'Design Contest', desc: 'Participate in contests and win rewards.', href: '/contests', icon: Star, color: 'text-amber-500 bg-amber-50' },
+                          { label: 'Find a Designer', desc: 'Hire skilled designers for your projects.', href: '/freelancer/verifications', icon: User, color: 'text-sky-600 bg-sky-50' },
+                          { label: 'Freelance Opportunities', desc: 'Get design jobs and earn as a freelancer.', href: '/freelancer-registration', icon: PenTool, color: 'text-pink-600 bg-pink-50' },
+                          { label: 'Online Design Tool', desc: 'Create and customize designs online.', href: '/products', icon: Sparkles, color: 'text-indigo-600 bg-indigo-50' },
+                          { label: 'Templates Library', desc: 'Ready-to-use, editable design templates.', href: '/templates', icon: LayoutGrid, color: 'text-teal-600 bg-teal-50' },
+                          { label: 'Design Verification', desc: 'Get your design files checked and approved.', href: '/client/verifications', icon: FileText, color: 'text-emerald-600 bg-emerald-50' },
+                        ].map((item) => (
+                          <Link
+                            key={item.label}
+                            href={item.href}
+                            onClick={close}
+                            className="flex items-start gap-3 p-2 rounded-2xl hover:bg-slate-50 transition-colors group"
+                          >
+                            <div className={cn('w-8 h-8 rounded-xl flex items-center justify-center shrink-0', item.color)}>
+                              <item.icon className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-slate-900 group-hover:text-purple-700">{item.label}</p>
+                              <p className="text-[10px] text-slate-500 font-normal">{item.desc}</p>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* BLOG DROPDOWN */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => enter('blog')}
+                  onMouseLeave={leave}
+                >
+                  <Link
+                    href="/design/guide"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-slate-100 hover:text-[#f07000] transition-all"
+                  >
+                    <span>Blog</span>
+                    <ChevronDown className="w-3 h-3 text-[#f07000]" />
+                  </Link>
+                  {openMenu === 'blog' && (
+                    <div className="absolute top-full left-0 mt-2 w-56 bg-white rounded-3xl shadow-2xl border border-slate-200/80 py-2 z-50 normal-case">
+                      {[
+                        { label: 'Print & Design Guide', href: '/design/guide' },
+                        { label: 'Sustainability', href: '/sustainability' },
+                        { label: 'About AmazoPrint', href: '/about' },
+                      ].map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={close}
+                          className="block mx-2 px-3 py-2 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-purple-50 hover:text-purple-800"
+                        >
+                          {item.label}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* CONTACT DROPDOWN */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => enter('contact')}
+                  onMouseLeave={leave}
+                >
+                  <Link
+                    href="/contact"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-slate-100 hover:text-[#f07000] transition-all"
+                  >
+                    <span>Contact</span>
+                    <ChevronDown className="w-3 h-3 text-[#f07000]" />
+                  </Link>
+                  {openMenu === 'contact' && (
+                    <div className="absolute top-full left-0 mt-2 w-56 bg-white rounded-3xl shadow-2xl border border-slate-200/80 py-2 z-50 normal-case">
+                      <Link href="/contact" onClick={close} className="block mx-2 px-3 py-2 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-purple-50 hover:text-purple-800">
+                        Contact Us
+                      </Link>
+                      <Link href="/help" onClick={close} className="block mx-2 px-3 py-2 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-purple-50 hover:text-purple-800">
+                        Help &amp; Support Center
+                      </Link>
+                      <a href="tel:1800818808" className="block mx-2 px-3 py-2 rounded-2xl text-xs font-semibold text-[#f07000] hover:bg-orange-50">
+                        Hotline: 1800 818 808
+                      </a>
+                    </div>
+                  )}
+                </div>
               </nav>
             </div>
 
-            {/* Right: Promotional Flash Badge */}
-            <div className="flex items-center gap-3 flex-shrink-0 ml-auto pl-2">
-              <div className="hidden xl:flex items-center gap-1.5 bg-orange-50/90 border border-orange-200/80 px-3.5 py-1.5 rounded-full text-[11px] font-bold text-gray-700 shadow-2xs whitespace-nowrap">
+            {/* Right: Join as Designer | Become a Seller | Promo Pill */}
+            <div className="flex items-center gap-2.5 flex-shrink-0 ml-auto pl-2">
+              <div className="hidden xl:flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-[#091642]">
+                <Link href="/freelancer-registration" className="hover:text-[#f07000] transition-colors whitespace-nowrap">
+                  Join as a Designer
+                </Link>
+                <span className="text-slate-300">|</span>
+                <Link href="/printer-registration" className="hover:text-[#f07000] transition-colors whitespace-nowrap">
+                  Become a Seller
+                </Link>
+              </div>
+              <div className="hidden 2xl:flex items-center gap-1.5 bg-orange-50/90 border border-orange-200/80 px-3 py-1 rounded-full text-[11px] font-bold text-gray-700 shadow-2xs whitespace-nowrap">
                 <span>🎉</span>
                 <span className="text-[#091642] font-bold">20% OFF:</span>
                 <span className="text-[#f07000] font-black tracking-wide">AMAZO20</span>

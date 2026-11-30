@@ -185,8 +185,26 @@ export const printPressUsersRelations = relations(printPressUsers, ({ many }) =>
 }));
 
 
+export const productCollections = pgTable('product_collections', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 150 }).notNull(),
+  slug: varchar('slug', { length: 150 }).notNull().unique(),
+  description: text('description'),
+  imageUrl: text('image_url'),
+  displayOrder: integer('display_order').default(0),
+  isActive: boolean('is_active').default(true),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => {
+  return {
+    slugIdx: index('idx_product_collections_slug').on(table.slug),
+    activeIdx: index('idx_product_collections_active').on(table.isActive),
+  };
+});
+
 export const products = pgTable('products', {
   id: serial('id').primaryKey(),
+  collectionId: integer('collection_id').references(() => productCollections.id, { onDelete: 'set null' }),
   name: varchar('name', { length: 150 }).notNull(),
   slug: varchar('slug', { length: 150 }).notNull().unique(),
   description: text('description'),
@@ -199,6 +217,7 @@ export const products = pgTable('products', {
   updatedAt: timestamp('updated_at').defaultNow(),
 }, (table) => {
   return {
+    collectionIdx: index('idx_products_collection_id').on(table.collectionId),
     slugIdx: index('idx_products_slug').on(table.slug),
     categoryIdx: index('idx_products_category').on(table.category),
     activeIdx: index('idx_products_active').on(table.isActive),
@@ -861,7 +880,15 @@ export const usersRelations = relations(users, ({ many }) => ({
   directSellingProducts: many(directSellingProducts),
 }));
 
-export const productsRelations = relations(products, ({ many }) => ({
+export const productCollectionsRelations = relations(productCollections, ({ many }) => ({
+  products: many(products),
+}));
+
+export const productsRelations = relations(products, ({ one, many }) => ({
+  collection: one(productCollections, {
+    fields: [products.collectionId],
+    references: [productCollections.id],
+  }),
   subProducts: many(subProducts),
 }));
 

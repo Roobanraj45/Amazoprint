@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import { db } from '@/db';
-import { orders, designs, designUploads, products, subProducts, printPressUsers, orderLogs, users, payments, printerPayments, shipments, printerSubscriptions } from '@/db/schema';
+import { orders, designs, designUploads, products, subProducts, printPressUsers, orderLogs, users, payments, printerPayments, shipments, printerSubscriptions, printPriceLists } from '@/db/schema';
 import { and, eq, desc, count, ilike, sql, gte, lte, or, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getSession } from '@/lib/auth';
@@ -1016,6 +1016,212 @@ export async function assignPrinterToOrder(
     return { success: true };
 }
 
+export interface PrinterQuotation {
+    priceListId: string;
+    printerId: string;
+    printerName: string;
+    companyName: string | null;
+    city: string | null;
+    approvalStatus: string;
+    categoryName: string;
+    subCategory: string | null;
+    productName: string;
+    size: string | null;
+    gsm: string | null;
+    paperType: string | null;
+    finishType: string | null;
+    shippingType: string | null;
+    packagingCost: number;
+    matchedTierQty: number | null;
+    isExactQtyMatch: boolean;
+    singleSidePrice: number | null;
+    doubleSidePrice: number | null;
+    recommendedPrice: number;
+    workingDays: string | null;
+    gstPercentage: string | null;
+    matchScore: number;
+    isProductMatch: boolean;
+}
+
+export async function getPrinterQuotationsForOrder(orderId: number): Promise<PrinterQuotation[]> {
+    const session = await getSession();
+    const adminRoles = ['admin', 'super_admin', 'company_admin'];
+    if (!session?.sub || !adminRoles.includes(session.role)) {
+        throw new Error('Unauthorized');
+    }
+
+    const order = await db.query.orders.findFirst({
+        where: eq(orders.id, orderId),
+        with: {
+            product: true,
+            subProduct: true,
+            directSellingProduct: true,
+        },
+    });
+
+    if (!order) return [];
+
+    const orderQty = order.quantity || 1;
+    const orderProductName = (order.directSellingProduct?.name || order.product?.name || '').trim().toLowerCase();
+    const orderSubProductName = (order.directSellingProduct?.category || order.subProduct?.name || '').trim().toLowerCase();
+    const orderSize = (order.selectedSize || '').trim().toLowerCase();
+
+    const customStr = JSON.stringify(order.customisation || {}).toLowerCase();
+    const prefersDoubleSide =
+        customStr.includes('double') ||
+        customStr.includes('both') ||
+        customStr.includes('front & back') ||
+        customStr.includes('front and back');
+
+    const rows = await db.query.printPriceLists.findMany({
+        where: eq(printPriceLists.isActive, true),
+        with: {
+            printer: {
+                columns: {
+                    id: true,
+                    fullName: true,
+                    companyName: true,
+                    city: true,
+                    isApproved: true,
+                    isActive: true,
+                },
+            },
+        },
+    });
+
+    const quotations: PrinterQuotation[] = [];
+
+    for (const row of rows) {
+        if (!row.printer || !row.printer.isApproved || !row.printer.isActive) continue;
+        if (row.approvalStatus === 'rejected') continue;
+
+        const rowProd = (row.productName || '').trim().toLowerCase();
+        const rowCat = (row.categoryName || '').trim().toLowerCase();
+        const rowSubCat = (row.subCategory || '').trim().toLowerCase();
+        const rowSize = (row.size || '').trim().toLowerCase();
+
+        // Compute product/sub-product relevance score
+        let matchScore = 0;
+        if (orderSubProductName && rowProd === orderSubProductName) matchScore += 50;
+        else if (orderSubProductName && (rowProd.includes(orderSubProductName) || orderSubProductName.includes(rowProd))) matchScore += 30;
+
+        if (orderProductName && (rowCat === orderProductName || rowProd === orderProductName || rowSubCat === orderProductName)) matchScore += 40;
+        else if (orderProductName && (rowCat.includes(orderProductName) || orderProductName.includes(rowCat) || rowProd.includes(orderProductName))) matchScore += 20;
+
+        if (orderSize && rowSize && (rowSize === orderSize || rowSize.includes(orderSize) || orderSize.includes(rowSize))) {
+            matchScore += 15;
+        }
+
+        const isProductMatch = matchScore >= 20;
+
+        // Collect all quantity tiers (from JSONB quantityTiers + legacy qty250/500/1000/5000)
+        const tiers: Array<{
+            quantity: number;
+            singleSidePrice: number | null;
+            doubleSidePrice: number | null;
+            workingDays: string | null;
+            gstPercentage: string | null;
+        }> = [];
+
+        if (Array.isArray(row.quantityTiers) && row.quantityTiers.length > 0) {
+            for (const t of row.quantityTiers) {
+                const q = Number(t.quantity);
+                if (!q || isNaN(q)) continue;
+                const sPrice = t.singleSidePrice ? parseFloat(String(t.singleSidePrice)) : NaN;
+                const dPrice = t.doubleSidePrice ? parseFloat(String(t.doubleSidePrice)) : NaN;
+                if (isNaN(sPrice) && isNaN(dPrice)) continue;
+                tiers.push({
+                    quantity: q,
+                    singleSidePrice: !isNaN(sPrice) && sPrice > 0 ? sPrice : null,
+                    doubleSidePrice: !isNaN(dPrice) && dPrice > 0 ? dPrice : null,
+                    workingDays: t.workingDays || null,
+                    gstPercentage: t.gstPercentage || null,
+                });
+            }
+        }
+
+        const legacyMap: Array<[number, string | null]> = [
+            [250, row.qty250],
+            [500, row.qty500],
+            [1000, row.qty1000],
+            [5000, row.qty5000],
+        ];
+        if (tiers.length === 0) {
+            for (const [q, val] of legacyMap) {
+                const parsed = val ? parseFloat(String(val)) : NaN;
+                if (!isNaN(parsed) && parsed > 0) {
+                    tiers.push({
+                        quantity: q,
+                        singleSidePrice: parsed,
+                        doubleSidePrice: null,
+                        workingDays: null,
+                        gstPercentage: null,
+                    });
+                }
+            }
+        }
+
+        if (tiers.length === 0) continue;
+
+        tiers.sort((a, b) => a.quantity - b.quantity);
+
+        // Pick exact tier if available, else largest tier <= orderQty, else smallest available tier
+        const exactTier = tiers.find((t) => t.quantity === orderQty);
+        const withinQtyTiers = tiers.filter((t) => t.quantity <= orderQty);
+        const chosenTier =
+            exactTier ||
+            (withinQtyTiers.length > 0 ? withinQtyTiers[withinQtyTiers.length - 1] : tiers[0]);
+
+        const primaryPrice = prefersDoubleSide
+            ? (chosenTier.doubleSidePrice ?? chosenTier.singleSidePrice ?? 0)
+            : (chosenTier.singleSidePrice ?? chosenTier.doubleSidePrice ?? 0);
+
+        if (primaryPrice <= 0) continue;
+
+        const packagingCost = row.packagingCost ? parseFloat(String(row.packagingCost)) || 0 : 0;
+
+        quotations.push({
+            priceListId: row.id,
+            printerId: row.printer.id,
+            printerName: row.printer.fullName,
+            companyName: row.printer.companyName,
+            city: row.printer.city,
+            approvalStatus: row.approvalStatus,
+            categoryName: row.categoryName,
+            subCategory: row.subCategory,
+            productName: row.productName,
+            size: row.size,
+            gsm: row.gsm,
+            paperType: row.paperType,
+            finishType: row.finishType,
+            shippingType: row.shippingType,
+            packagingCost,
+            matchedTierQty: chosenTier.quantity,
+            isExactQtyMatch: chosenTier.quantity === orderQty,
+            singleSidePrice: chosenTier.singleSidePrice,
+            doubleSidePrice: chosenTier.doubleSidePrice,
+            recommendedPrice: primaryPrice,
+            workingDays: chosenTier.workingDays,
+            gstPercentage: chosenTier.gstPercentage,
+            matchScore,
+            isProductMatch,
+        });
+    }
+
+    // Sort: product match first, then approved status, then exact qty match, then lowest price
+    quotations.sort((a, b) => {
+        if (a.isProductMatch !== b.isProductMatch) return a.isProductMatch ? -1 : 1;
+        if (a.matchScore !== b.matchScore) return b.matchScore - a.matchScore;
+        if ((a.approvalStatus === 'approved') !== (b.approvalStatus === 'approved')) {
+            return a.approvalStatus === 'approved' ? -1 : 1;
+        }
+        if (a.isExactQtyMatch !== b.isExactQtyMatch) return a.isExactQtyMatch ? -1 : 1;
+        return a.recommendedPrice - b.recommendedPrice;
+    });
+
+    return quotations;
+}
+
 export async function recordPrinterPayment({
     orderId,
     printerId,
@@ -1088,6 +1294,212 @@ export async function recordPrinterPayment({
     revalidatePath(`/admin/orders/${orderId}`);
     revalidatePath('/admin/orders');
     return { success: true };
+}
+
+export interface PrinterQuotation {
+    priceListId: string;
+    printerId: string;
+    printerName: string;
+    companyName: string | null;
+    city: string | null;
+    approvalStatus: string;
+    categoryName: string;
+    subCategory: string | null;
+    productName: string;
+    size: string | null;
+    gsm: string | null;
+    paperType: string | null;
+    finishType: string | null;
+    shippingType: string | null;
+    packagingCost: number;
+    matchedTierQty: number | null;
+    isExactQtyMatch: boolean;
+    singleSidePrice: number | null;
+    doubleSidePrice: number | null;
+    recommendedPrice: number;
+    workingDays: string | null;
+    gstPercentage: string | null;
+    matchScore: number;
+    isProductMatch: boolean;
+}
+
+export async function getPrinterQuotationsForOrder(orderId: number): Promise<PrinterQuotation[]> {
+    const session = await getSession();
+    const adminRoles = ['admin', 'super_admin', 'company_admin'];
+    if (!session?.sub || !adminRoles.includes(session.role)) {
+        throw new Error('Unauthorized');
+    }
+
+    const order = await db.query.orders.findFirst({
+        where: eq(orders.id, orderId),
+        with: {
+            product: true,
+            subProduct: true,
+            directSellingProduct: true,
+        },
+    });
+
+    if (!order) return [];
+
+    const orderQty = order.quantity || 1;
+    const orderProductName = (order.directSellingProduct?.name || order.product?.name || '').trim().toLowerCase();
+    const orderSubProductName = (order.directSellingProduct?.category || order.subProduct?.name || '').trim().toLowerCase();
+    const orderSize = (order.selectedSize || '').trim().toLowerCase();
+
+    const customStr = JSON.stringify(order.customisation || {}).toLowerCase();
+    const prefersDoubleSide =
+        customStr.includes('double') ||
+        customStr.includes('both') ||
+        customStr.includes('front & back') ||
+        customStr.includes('front and back');
+
+    const rows = await db.query.printPriceLists.findMany({
+        where: eq(printPriceLists.isActive, true),
+        with: {
+            printer: {
+                columns: {
+                    id: true,
+                    fullName: true,
+                    companyName: true,
+                    city: true,
+                    isApproved: true,
+                    isActive: true,
+                },
+            },
+        },
+    });
+
+    const quotations: PrinterQuotation[] = [];
+
+    for (const row of rows) {
+        if (!row.printer || !row.printer.isApproved || !row.printer.isActive) continue;
+        if (row.approvalStatus === 'rejected') continue;
+
+        const rowProd = (row.productName || '').trim().toLowerCase();
+        const rowCat = (row.categoryName || '').trim().toLowerCase();
+        const rowSubCat = (row.subCategory || '').trim().toLowerCase();
+        const rowSize = (row.size || '').trim().toLowerCase();
+
+        // Compute product/sub-product relevance score
+        let matchScore = 0;
+        if (orderSubProductName && rowProd === orderSubProductName) matchScore += 50;
+        else if (orderSubProductName && (rowProd.includes(orderSubProductName) || orderSubProductName.includes(rowProd))) matchScore += 30;
+
+        if (orderProductName && (rowCat === orderProductName || rowProd === orderProductName || rowSubCat === orderProductName)) matchScore += 40;
+        else if (orderProductName && (rowCat.includes(orderProductName) || orderProductName.includes(rowCat) || rowProd.includes(orderProductName))) matchScore += 20;
+
+        if (orderSize && rowSize && (rowSize === orderSize || rowSize.includes(orderSize) || orderSize.includes(rowSize))) {
+            matchScore += 15;
+        }
+
+        const isProductMatch = matchScore >= 20;
+
+        // Collect all quantity tiers (from JSONB quantityTiers + legacy qty250/500/1000/5000)
+        const tiers: Array<{
+            quantity: number;
+            singleSidePrice: number | null;
+            doubleSidePrice: number | null;
+            workingDays: string | null;
+            gstPercentage: string | null;
+        }> = [];
+
+        if (Array.isArray(row.quantityTiers) && row.quantityTiers.length > 0) {
+            for (const t of row.quantityTiers) {
+                const q = Number(t.quantity);
+                if (!q || isNaN(q)) continue;
+                const sPrice = t.singleSidePrice ? parseFloat(String(t.singleSidePrice)) : NaN;
+                const dPrice = t.doubleSidePrice ? parseFloat(String(t.doubleSidePrice)) : NaN;
+                if (isNaN(sPrice) && isNaN(dPrice)) continue;
+                tiers.push({
+                    quantity: q,
+                    singleSidePrice: !isNaN(sPrice) && sPrice > 0 ? sPrice : null,
+                    doubleSidePrice: !isNaN(dPrice) && dPrice > 0 ? dPrice : null,
+                    workingDays: t.workingDays || null,
+                    gstPercentage: t.gstPercentage || null,
+                });
+            }
+        }
+
+        const legacyMap: Array<[number, string | null]> = [
+            [250, row.qty250],
+            [500, row.qty500],
+            [1000, row.qty1000],
+            [5000, row.qty5000],
+        ];
+        if (tiers.length === 0) {
+            for (const [q, val] of legacyMap) {
+                const parsed = val ? parseFloat(String(val)) : NaN;
+                if (!isNaN(parsed) && parsed > 0) {
+                    tiers.push({
+                        quantity: q,
+                        singleSidePrice: parsed,
+                        doubleSidePrice: null,
+                        workingDays: null,
+                        gstPercentage: null,
+                    });
+                }
+            }
+        }
+
+        if (tiers.length === 0) continue;
+
+        tiers.sort((a, b) => a.quantity - b.quantity);
+
+        // Pick exact tier if available, else largest tier <= orderQty, else smallest available tier
+        const exactTier = tiers.find((t) => t.quantity === orderQty);
+        const withinQtyTiers = tiers.filter((t) => t.quantity <= orderQty);
+        const chosenTier =
+            exactTier ||
+            (withinQtyTiers.length > 0 ? withinQtyTiers[withinQtyTiers.length - 1] : tiers[0]);
+
+        const primaryPrice = prefersDoubleSide
+            ? (chosenTier.doubleSidePrice ?? chosenTier.singleSidePrice ?? 0)
+            : (chosenTier.singleSidePrice ?? chosenTier.doubleSidePrice ?? 0);
+
+        if (primaryPrice <= 0) continue;
+
+        const packagingCost = row.packagingCost ? parseFloat(String(row.packagingCost)) || 0 : 0;
+
+        quotations.push({
+            priceListId: row.id,
+            printerId: row.printer.id,
+            printerName: row.printer.fullName,
+            companyName: row.printer.companyName,
+            city: row.printer.city,
+            approvalStatus: row.approvalStatus,
+            categoryName: row.categoryName,
+            subCategory: row.subCategory,
+            productName: row.productName,
+            size: row.size,
+            gsm: row.gsm,
+            paperType: row.paperType,
+            finishType: row.finishType,
+            shippingType: row.shippingType,
+            packagingCost,
+            matchedTierQty: chosenTier.quantity,
+            isExactQtyMatch: chosenTier.quantity === orderQty,
+            singleSidePrice: chosenTier.singleSidePrice,
+            doubleSidePrice: chosenTier.doubleSidePrice,
+            recommendedPrice: primaryPrice,
+            workingDays: chosenTier.workingDays,
+            gstPercentage: chosenTier.gstPercentage,
+            matchScore,
+            isProductMatch,
+        });
+    }
+
+    // Sort: product match first, then approved status, then exact qty match, then lowest price
+    quotations.sort((a, b) => {
+        if (a.isProductMatch !== b.isProductMatch) return a.isProductMatch ? -1 : 1;
+        if (a.matchScore !== b.matchScore) return b.matchScore - a.matchScore;
+        if ((a.approvalStatus === 'approved') !== (b.approvalStatus === 'approved')) {
+            return a.approvalStatus === 'approved' ? -1 : 1;
+        }
+        if (a.isExactQtyMatch !== b.isExactQtyMatch) return a.isExactQtyMatch ? -1 : 1;
+        return a.recommendedPrice - b.recommendedPrice;
+    });
+
+    return quotations;
 }
 
 export async function updateOrderStatus(

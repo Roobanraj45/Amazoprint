@@ -1,378 +1,337 @@
 import Link from 'next/link';
+import { format } from 'date-fns';
 import {
-  ShoppingBag,
-  KeyRound,
-  Trophy,
-  Users,
   ArrowRight,
-  Palette,
-  Sparkles,
-  Activity,
-  DollarSign,
   CheckCircle2,
-  Settings,
   Clock,
-  AlertCircle,
-  Package,
-  Store,
+  DollarSign,
   Factory,
-  Zap,
+  FileSpreadsheet,
+  FolderKanban,
   Layers,
-  CircleDollarSign,
+  Package,
+  Palette,
+  Receipt,
+  ShoppingBag,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+  Truck,
+  Users,
 } from 'lucide-react';
+import { getAdminDashboardSummary } from '@/app/actions/dashboard-actions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { getAdminAllOrders } from '@/app/actions/order-actions';
-import { getAdminContests } from '@/app/actions/contest-actions';
-import { getUsers } from '@/app/actions/user-actions';
+import { cn } from '@/lib/utils';
+
+const STATUS_STYLES: Record<string, string> = {
+  pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  confirmed: 'bg-sky-50 text-sky-700 border-sky-200',
+  processing: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  quality_check: 'bg-purple-50 text-purple-700 border-purple-200',
+  shipped: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  cancelled: 'bg-rose-50 text-rose-700 border-rose-200',
+};
 
 export default async function AdminDashboard() {
-  const [ordersResult, contests, users] = await Promise.all([
-    getAdminAllOrders({ limit: 10000 }),
-    getAdminContests(),
-    getUsers(),
-  ]);
-  const orders = ordersResult.orders;
+  const data = await getAdminDashboardSummary();
 
-  // Calculate cumulative/total revenue
-  const totalRevenue = orders.reduce((sum, order) => {
-    let orderTotal = parseFloat(order.totalAmount);
-    if (order.contestId && order.contest?.payments) {
-      const contestPaymentSum = order.contest.payments
-        .filter(p => p.status === 'captured')
-        .reduce((pSum, p) => pSum + parseFloat(p.amount), 0);
-      orderTotal += contestPaymentSum;
-    }
-    return sum + orderTotal;
-  }, 0);
+  const deliveredCount = data.statusBreakdown['delivered'] || 0;
+  const activeOrdersCount =
+    (data.statusBreakdown['pending'] || 0) +
+    (data.statusBreakdown['confirmed'] || 0) +
+    (data.statusBreakdown['processing'] || 0) +
+    (data.statusBreakdown['quality_check'] || 0);
+  const fulfillmentRate =
+    data.totalOrders > 0 ? Math.round((deliveredCount / data.totalOrders) * 100) : 0;
 
-  // Correct Today's Revenue Calculation
-  const todayDateString = new Date().toDateString();
-  const todayRevenue = orders.reduce((sum, order) => {
-    const orderDateString = new Date(order.createdAt).toDateString();
-    if (orderDateString === todayDateString) {
-      let orderTotal = parseFloat(order.totalAmount);
-      if (order.contestId && order.contest?.payments) {
-        const contestPaymentSum = order.contest.payments
-          .filter(p => p.status === 'captured')
-          .reduce((pSum, p) => pSum + parseFloat(p.amount), 0);
-        orderTotal += contestPaymentSum;
-      }
-      return sum + orderTotal;
-    }
-    return sum;
-  }, 0);
-
-  const todayOrdersCount = orders.filter(
-    (o) => new Date(o.createdAt).toDateString() === todayDateString
-  ).length;
-
-  const activeContests = contests.filter(c => c.status === 'active').length;
-  const pendingPrints = orders.filter(o => o.orderStatus === 'processing' || o.orderStatus === 'confirmed' || o.orderStatus === 'pending').length;
-
-  // Secondary metrics
-  const totalTransactions = orders.length;
-  const averageOrderValue = totalTransactions > 0 ? (totalRevenue / totalTransactions) : 0;
-  const completedOrders = orders.filter(o => o.orderStatus === 'delivered').length;
-  const activePrintersCount = new Set(orders.map(o => o.printerAssigned).filter(Boolean)).size;
-
-  const stats = [
-    { label: "Total Revenue", value: `₹${totalRevenue.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, icon: <DollarSign className="w-5 h-5" />, color: "from-emerald-500 to-teal-600", shadow: "shadow-emerald-500/10", sub: `${totalTransactions} transactions` },
-    { label: "Active Contests", value: activeContests, icon: <Trophy className="w-5 h-5" />, color: "from-amber-500 to-orange-600", shadow: "shadow-amber-500/10", sub: "Live events" },
-    { label: "Community", value: users.length, icon: <Users className="w-5 h-5" />, color: "from-blue-500 to-indigo-600", shadow: "shadow-blue-500/10", sub: "Registered users" },
-    { label: "Active Workload", value: pendingPrints, icon: <Zap className="w-5 h-5" />, color: "from-rose-500 to-pink-600", shadow: "shadow-rose-500/10", sub: "Pending tasks" },
+  const pendingActions = [
+    {
+      label: 'Pending Printers',
+      count: data.pendingPrinters,
+      href: '/admin/printers',
+      icon: Factory,
+      tone: 'bg-blue-50 text-blue-700 border-blue-200',
+    },
+    {
+      label: 'Pending Price Lists',
+      count: data.pendingPriceLists,
+      href: '/admin/printer-price-lists',
+      icon: FileSpreadsheet,
+      tone: 'bg-purple-50 text-purple-700 border-purple-200',
+    },
+    {
+      label: 'Pending Freelancers',
+      count: data.pendingFreelancers,
+      href: '/admin/users',
+      icon: Palette,
+      tone: 'bg-amber-50 text-amber-700 border-amber-200',
+    },
+    {
+      label: 'Pending Suggestions',
+      count: data.pendingProposals,
+      href: '/admin/printer-proposals',
+      icon: Sparkles,
+      tone: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    },
   ];
 
-  const menuItems = [
-    { href: '/admin/products', label: 'Products', icon: <ShoppingBag size={24} />, color: 'from-blue-500 to-cyan-500', description: 'Inventory & dynamic pricing.' },
-    { href: '/admin/orders', label: 'Orders', icon: <Package size={24} />, color: 'from-indigo-500 to-purple-500', description: 'Customer fulfillment tracking.' },
-    { href: '/admin/addons', label: 'Product Add-ons', icon: <Layers size={24} />, color: 'from-purple-500 to-indigo-500', description: 'Manage die-cuts & specialty foils.' },
-    { href: '/admin/contests', label: 'Contests', icon: <Trophy size={24} />, color: 'from-orange-500 to-amber-500', description: 'Community design battles.' },
-    { href: '/admin/payouts', label: 'Freelancer Payouts', icon: <CircleDollarSign size={24} />, color: 'from-emerald-500 to-teal-600', description: 'Authorize and ledger freelancer earnings.' },
-    { href: '/admin/users', label: 'Directory', icon: <Users size={24} />, color: 'from-emerald-500 to-teal-500', description: 'User roles and permissions.' },
-    { href: '/admin/printers', label: 'Production', icon: <Factory size={24} />, color: 'from-sky-500 to-blue-500', description: 'Printer partner management.' },
-    { href: '/admin/designs', label: 'Creative', icon: <Palette size={24} />, color: 'from-rose-500 to-orange-500', description: 'Asset monitoring & library.' },
-    { href: '/admin/direct-selling', label: 'Shopfront', icon: <Store size={24} />, color: 'from-lime-500 to-green-500', description: 'Direct sell inventory.' },
+  const kpis = [
+    {
+      title: 'Total Revenue',
+      value: `₹${data.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`,
+      sub: `Avg order ₹${data.averageOrderValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`,
+      icon: DollarSign,
+      accent: 'bg-emerald-50 text-emerald-600',
+    },
+    {
+      title: "Today's Revenue",
+      value: `₹${data.todayRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`,
+      sub: `${data.todayOrders} order(s) today`,
+      icon: TrendingUp,
+      accent: 'bg-blue-50 text-blue-600',
+    },
+    {
+      title: 'Orders & Fulfillment',
+      value: `${data.totalOrders}`,
+      sub: `${activeOrdersCount} active • ${fulfillmentRate}% delivered`,
+      icon: Package,
+      accent: 'bg-indigo-50 text-indigo-600',
+    },
+    {
+      title: 'Catalog Hierarchy',
+      value: `${data.productsCount} Products`,
+      sub: `${data.collectionsCount} collections • ${data.subProductsCount} sub-products`,
+      icon: FolderKanban,
+      accent: 'bg-purple-50 text-purple-600',
+    },
+    {
+      title: 'Users & Designers',
+      value: `${data.clientsCount + data.freelancersCount}`,
+      sub: `${data.clientsCount} clients • ${data.freelancersCount} freelancers`,
+      icon: Users,
+      accent: 'bg-sky-50 text-sky-600',
+    },
+    {
+      title: 'Print Network & Contests',
+      value: `${data.approvedPrinters} / ${data.totalPrinters}`,
+      sub: `Approved presses • ${data.activeContests} active contests`,
+      icon: Factory,
+      accent: 'bg-orange-50 text-[#f07000]',
+    },
   ];
 
-  // Get last 6 orders for recent activity log
-  const recentOrders = orders.slice(0, 6);
+  const pipelineStages = [
+    { key: 'pending', label: 'Pending', bar: 'bg-amber-500' },
+    { key: 'confirmed', label: 'Confirmed', bar: 'bg-sky-500' },
+    { key: 'processing', label: 'In Production', bar: 'bg-indigo-500' },
+    { key: 'quality_check', label: 'Quality Check', bar: 'bg-purple-500' },
+    { key: 'shipped', label: 'Shipped', bar: 'bg-cyan-500' },
+    { key: 'delivered', label: 'Delivered', bar: 'bg-emerald-500' },
+  ];
 
   return (
-    <div className="min-h-screen">
-      <div className="max-w-7xl mx-auto py-10 space-y-12">
-        
-        {/* Modern Header */}
-        <div className="relative overflow-hidden rounded-3xl bg-slate-900 p-8 md:p-12 text-white shadow-2xl shadow-slate-900/20">
-            <div className="absolute top-0 right-0 -mr-20 -mt-20 h-64 w-64 rounded-full bg-blue-500/20 blur-3xl"></div>
-            <div className="absolute bottom-0 left-0 -ml-20 -mb-20 h-64 w-64 rounded-full bg-purple-500/20 blur-3xl"></div>
-            
-            <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-8 text-center md:text-left">
-                <div className="space-y-4">
-                    <Badge className="bg-blue-500 hover:bg-blue-600 text-white border-none px-4 py-1 rounded-full animate-pulse">
-                        System Online
-                    </Badge>
-                    <h1 className="text-5xl md:text-6xl font-black tracking-tighter">Command <span className="text-emerald-400">Center</span></h1>
-                    <p className="text-slate-400 text-lg max-w-md">Real-time oversight across the ecosystem. Optimal performance detected.</p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-4">
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-5 border border-white/10 flex flex-col justify-center min-w-[160px]">
-                        <p className="text-xs text-slate-400 uppercase font-bold tracking-widest">Revenue Today</p>
-                        <p className="text-3xl font-black text-emerald-400 mt-1">₹{todayRevenue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
-                        <p className="text-[10px] text-slate-400 mt-1 font-semibold">{todayOrdersCount} new orders</p>
-                    </div>
-                    <Link href="/admin/orders" className="flex items-stretch">
-                        <Button size="lg" className="h-full rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-xl shadow-blue-500/40 border-none px-8 font-bold flex items-center justify-center">
-                            Launch Live View
-                        </Button>
-                    </Link>
-                </div>
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+      {/* Lightweight Header Bar */}
+      <div className="rounded-[2rem] bg-gradient-to-r from-[#061033] via-[#091642] to-[#311b6b] text-white p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 text-[11px] font-bold text-emerald-300 bg-white/10 px-3 py-1 rounded-full mb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            Live Operations Overview
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Admin Dashboard</h1>
+          <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+            Real-time orders, catalog hierarchy, partner approvals, and revenue metrics.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" className="rounded-full bg-white text-[#091642] hover:bg-slate-100 font-bold text-xs px-4 h-9">
+            <Link href="/admin/orders">Manage Orders</Link>
+          </Button>
+          <Button asChild size="sm" className="rounded-full bg-[#f07000] hover:bg-[#d96500] text-white font-bold text-xs px-4 h-9">
+            <Link href="/admin/collections">Collections</Link>
+          </Button>
+          <Button asChild size="sm" variant="outline" className="rounded-full bg-white/10 border-white/20 text-white hover:bg-white/20 font-bold text-xs px-4 h-9">
+            <Link href="/admin/printer-price-lists">Price Lists</Link>
+          </Button>
+        </div>
+      </div>
+
+      {/* Pending Approvals Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {pendingActions.map((item) => (
+          <Link
+            key={item.label}
+            href={item.href}
+            className={cn(
+              'flex items-center justify-between px-4 py-3 rounded-2xl border transition-all hover:shadow-sm',
+              item.tone
+            )}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <item.icon className="h-4 w-4 shrink-0" />
+              <span className="text-xs font-bold truncate">{item.label}</span>
             </div>
-        </div>
+            <span className="text-xs font-black px-2 py-0.5 rounded-full bg-white/80">
+              {item.count}
+            </span>
+          </Link>
+        ))}
+      </div>
 
-        {/* Floating Stats */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {stats.map((stat, i) => (
-            <Card key={i} className={`relative overflow-hidden border-none ${stat.shadow} bg-white dark:bg-slate-900 shadow-xl transition-transform hover:scale-105`}>
-              <div className={`absolute top-0 left-0 w-1 h-full bg-gradient-to-b ${stat.color}`} />
-              <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-4">
-                    <div className={`p-3 rounded-2xl bg-gradient-to-br ${stat.color} text-white shadow-lg`}>
-                        {stat.icon}
-                    </div>
-                    <Badge variant="secondary" className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 font-extrabold text-[10px]">{stat.sub}</Badge>
-                </div>
-                <p className="text-xs font-extrabold text-slate-500 uppercase tracking-widest">{stat.label}</p>
-                <h3 className="text-3xl font-black mt-1 tracking-tight text-slate-800 dark:text-white">{stat.value}</h3>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {/* Detailed System Pulse / Health Indicators */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <Card className="rounded-[1.5rem] border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 flex items-center justify-between group hover:border-blue-500/30 transition-all duration-300">
-                <div className="space-y-2">
-                    <p className="text-xs font-extrabold text-slate-400 uppercase tracking-widest">Average Transaction Value</p>
-                    <h4 className="text-2xl font-black text-slate-800 dark:text-white">₹{averageOrderValue.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</h4>
-                    <p className="text-[10px] text-slate-500 font-semibold">Calculated from {totalTransactions} ledger entries</p>
-                </div>
-                <div className="p-3 bg-blue-500/10 text-blue-500 rounded-2xl group-hover:scale-105 transition-transform duration-300">
-                    <CircleDollarSign className="w-6 h-6" />
-                </div>
-            </Card>
-
-            <Card className="rounded-[1.5rem] border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 flex items-center justify-between group hover:border-emerald-500/30 transition-all duration-300">
-                <div className="space-y-2">
-                    <p className="text-xs font-extrabold text-slate-400 uppercase tracking-widest">Fulfillment Efficiency</p>
-                    <h4 className="text-2xl font-black text-slate-800 dark:text-white">{((completedOrders / (totalTransactions || 1)) * 100).toFixed(1)}%</h4>
-                    <p className="text-[10px] text-slate-500 font-semibold">{completedOrders} successfully delivered</p>
-                </div>
-                <div className="p-3 bg-emerald-500/10 text-emerald-500 rounded-2xl group-hover:scale-105 transition-transform duration-300">
-                    <CheckCircle2 className="w-6 h-6" />
-                </div>
-            </Card>
-
-            <Card className="rounded-[1.5rem] border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 flex items-center justify-between group hover:border-purple-500/30 transition-all duration-300">
-                <div className="space-y-2">
-                    <p className="text-xs font-extrabold text-slate-400 uppercase tracking-widest">Production Network</p>
-                    <h4 className="text-2xl font-black text-slate-800 dark:text-white">{activePrintersCount} Partners</h4>
-                    <p className="text-[10px] text-slate-500 font-semibold">Active print shops with jobs</p>
-                </div>
-                <div className="p-3 bg-purple-500/10 text-purple-500 rounded-2xl group-hover:scale-105 transition-transform duration-300">
-                    <Factory className="w-6 h-6" />
-                </div>
-            </Card>
-        </div>
-
-        {/* Main Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Tools Grid */}
-          <div className="lg:col-span-8 space-y-8">
-            <div className="flex items-center justify-between px-2">
-                <h2 className="text-3xl font-black tracking-tight text-slate-800 dark:text-white flex items-center gap-3">
-                    <Settings className="text-blue-600" /> Infrastructure
-                </h2>
-                <Button variant="ghost" className="font-bold text-blue-600">View All Modules</Button>
+      {/* 6 Lightweight KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {kpis.map((kpi) => (
+          <div
+            key={kpi.title}
+            className="bg-white dark:bg-zinc-900 rounded-3xl border border-slate-200/80 dark:border-zinc-800 p-5 flex items-start justify-between gap-4 shadow-2xs"
+          >
+            <div className="space-y-1 min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {kpi.title}
+              </p>
+              <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                {kpi.value}
+              </p>
+              <p className="text-xs text-slate-500 font-medium truncate">{kpi.sub}</p>
             </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {menuItems.map((item) => (
-                <Link href={item.href} key={item.label} className="group">
-                  <div className="relative h-full p-[2px] rounded-[2rem] bg-gradient-to-br from-slate-200 to-slate-100 dark:from-slate-800 dark:to-slate-900 group-hover:from-blue-400 group-hover:to-indigo-500 transition-all duration-500 shadow-xl group-hover:shadow-blue-500/20">
-                    <div className="h-full bg-white dark:bg-slate-950 rounded-[1.9rem] p-6 transition-all">
-                        <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${item.color} text-white flex items-center justify-center mb-6 shadow-lg transform group-hover:-rotate-12 transition-transform duration-300`}>
-                            {item.icon}
-                        </div>
-                        <h4 className="text-2xl font-black mb-2 text-slate-850 dark:text-white group-hover:text-blue-600 transition-colors">{item.label}</h4>
-                        <p className="text-slate-500 dark:text-slate-400 text-sm leading-relaxed mb-6">{item.description}</p>
-                        <div className="flex items-center text-xs font-black uppercase tracking-[0.2em] text-blue-600 group-hover:gap-3 transition-all gap-1">
-                            Enter Module <ArrowRight size={14} />
-                        </div>
+            <div className={cn('w-11 h-11 rounded-2xl flex items-center justify-center shrink-0', kpi.accent)}>
+              <kpi.icon className="h-5 w-5" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Main 2-Column Data Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+        {/* Recent Orders Table */}
+        <div className="bg-white dark:bg-zinc-900 rounded-[2rem] border border-slate-200/80 dark:border-zinc-800 overflow-hidden shadow-2xs">
+          <div className="px-6 py-4 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Recent Orders</h2>
+              <p className="text-xs text-slate-500">Latest 8 customer orders across the platform</p>
+            </div>
+            <Link
+              href="/admin/orders"
+              className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1"
+            >
+              View All <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {data.recentOrders.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">No orders placed yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/70 dark:bg-zinc-800/40 text-slate-400 text-[10px] font-black uppercase tracking-wider border-b border-slate-100 dark:border-zinc-800">
+                    <th className="py-3 px-5">Order #</th>
+                    <th className="py-3 px-4">Customer</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-5 text-right">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                  {data.recentOrders.map((order) => (
+                    <tr key={order.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3 px-5 font-bold text-slate-900 dark:text-white">
+                        <Link href={`/admin/orders/${order.id}`} className="hover:text-indigo-600 hover:underline">
+                          #{order.orderNumber || order.id}
+                        </Link>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[180px]">
+                          {order.user?.name || 'Customer'}
+                        </p>
+                        <p className="text-[10px] text-slate-400 truncate max-w-[180px]">
+                          {order.user?.email || ''}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                        ₹{Number(order.totalAmount || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            'rounded-full text-[10px] font-bold capitalize px-2.5 py-0.5',
+                            STATUS_STYLES[order.orderStatus || 'pending'] || STATUS_STYLES.pending
+                          )}
+                        >
+                          {(order.orderStatus || 'pending').replace('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-5 text-right text-slate-500">
+                        {order.createdAt ? format(new Date(order.createdAt), 'dd MMM, HH:mm') : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Right Sidebar: Pipeline Breakdown & Quick Links */}
+        <div className="space-y-5">
+          <div className="bg-white dark:bg-zinc-900 rounded-[2rem] border border-slate-200/80 dark:border-zinc-800 p-5 space-y-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Order Pipeline</h2>
+              <Clock className="h-4 w-4 text-slate-400" />
+            </div>
+            <div className="space-y-3">
+              {pipelineStages.map((stage) => {
+                const count = data.statusBreakdown[stage.key] || 0;
+                const pct = data.totalOrders > 0 ? Math.round((count / data.totalOrders) * 100) : 0;
+                return (
+                  <div key={stage.key} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {stage.label}
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {count} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 dark:bg-zinc-800 overflow-hidden">
+                      <div
+                        className={cn('h-full rounded-full transition-all', stage.bar)}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-zinc-900 rounded-[2rem] border border-slate-200/80 dark:border-zinc-800 p-5 space-y-3 shadow-2xs">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Quick Shortcuts</h2>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: 'Products', href: '/admin/products', icon: ShoppingBag },
+                { label: 'Add-ons', href: '/admin/addons', icon: Layers },
+                { label: 'Contests', href: '/admin/contests', icon: Trophy },
+                { label: 'Invoices', href: '/admin/printer-invoices', icon: Receipt },
+                { label: 'Shipments', href: '/admin/printers/shipments', icon: Truck },
+                { label: 'Payouts', href: '/admin/payouts', icon: CheckCircle2 },
+              ].map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className="flex items-center gap-2 p-2.5 rounded-2xl border border-slate-200/80 hover:border-indigo-300 hover:bg-indigo-50/40 text-xs font-bold text-slate-700 transition-colors"
+                >
+                  <link.icon className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <span className="truncate">{link.label}</span>
                 </Link>
               ))}
             </div>
           </div>
-
-          {/* Right Sidebar */}
-          <div className="lg:col-span-4 space-y-8">
-            <div className="px-2">
-                <h2 className="text-3xl font-black tracking-tight text-slate-800 dark:text-white flex items-center gap-3">
-                    <Activity className="text-rose-500" /> Pulse
-                </h2>
-            </div>
-
-            <Card className="rounded-[2rem] border-none shadow-2xl bg-white dark:bg-slate-900 overflow-hidden">
-                <CardHeader className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
-                    <CardTitle className="flex items-center gap-2">Live Activity <div className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"/></CardTitle>
-                </CardHeader>
-                <CardContent className="p-6">
-                    <div className="space-y-8 relative">
-                        <div className="absolute left-4 top-2 bottom-2 w-[2px] bg-slate-100 dark:bg-slate-800" />
-                        {[
-                             { action: "Contest Launch", target: "Tech Pack v2", time: "2m", color: "bg-amber-500", icon: <Trophy size={12}/> },
-                             { action: "Payment In", target: "Order #8829", time: "15m", color: "bg-emerald-500", icon: <DollarSign size={12}/> },
-                             { action: "Printer Auth", target: "Factory X1", time: "1h", color: "bg-blue-500", icon: <Factory size={12}/> },
-                        ].map((log, idx) => (
-                            <div key={idx} className="relative flex gap-6 items-center group">
-                                <div className={`z-10 h-8 w-8 rounded-full ${log.color} text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform`}>
-                                    {log.icon}
-                                </div>
-                                <div className="flex-1">
-                                    <div className="flex justify-between items-center">
-                                        <p className="text-sm font-black">{log.action}</p>
-                                        <span className="text-[10px] font-bold text-slate-400">{log.time}</span>
-                                    </div>
-                                    <p className="text-xs text-slate-500">{log.target}</p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </CardContent>
-                <CardFooter className="p-0">
-                    <Button variant="ghost" className="w-full py-6 rounded-none font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
-                        Audit Logs
-                    </Button>
-                </CardFooter>
-            </Card>
-
-            {/* Security Footer Card */}
-            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 rounded-[2rem] p-6 text-white shadow-xl shadow-indigo-500/30">
-                <div className="flex items-center gap-4 mb-6">
-                    <div className="p-3 bg-white/20 rounded-2xl backdrop-blur-md">
-                        <KeyRound className="text-white" />
-                    </div>
-                    <div>
-                        <p className="text-xs font-bold uppercase tracking-widest opacity-70">Infrastructure</p>
-                        <p className="font-black">Shield Active</p>
-                    </div>
-                </div>
-                <div className="space-y-3">
-                    <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-                        <div className="h-full bg-emerald-400 w-full" />
-                    </div>
-                    <div className="flex justify-between text-[10px] font-bold opacity-70 italic uppercase">
-                        <span>Database Sync: 100%</span>
-                        <span>Backups: OK</span>
-                    </div>
-                </div>
-            </div>
-          </div>
-
         </div>
-
-        {/* Recent Activity Ledger Table */}
-        <Card className="rounded-[2rem] border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden mt-8">
-            <CardHeader className="bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 px-8 py-6 flex flex-row items-center justify-between">
-                <div>
-                    <CardTitle className="text-2xl font-black tracking-tight text-slate-800 dark:text-white flex items-center gap-2">
-                        <ShoppingBag className="text-primary w-6 h-6" /> Recent Transactions Ledger
-                    </CardTitle>
-                    <CardDescription className="text-slate-400 text-sm font-semibold">Latest orders received across direct selling and custom design items.</CardDescription>
-                </div>
-                <Link href="/admin/orders">
-                    <Button variant="outline" className="rounded-xl font-bold text-xs px-4 h-9">
-                        All Orders <ArrowRight size={12} className="ml-1.5" />
-                    </Button>
-                </Link>
-            </CardHeader>
-            <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                        <thead>
-                            <tr className="bg-slate-50/30 dark:bg-slate-850 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-widest">
-                                <th className="px-8 py-4">Order ID</th>
-                                <th className="px-6 py-4">Client</th>
-                                <th className="px-6 py-4">Product</th>
-                                <th className="px-6 py-4">Amount</th>
-                                <th className="px-6 py-4">Date</th>
-                                <th className="px-6 py-4">Status</th>
-                                <th className="px-8 py-4 text-right">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                            {recentOrders.map((order) => {
-                                const customerName = order.user?.name || order.user?.email || 'Guest Customer';
-                                const productName = order.product?.name || order.directSellingProduct?.name || 'Custom Print';
-                                const formattedDate = new Date(order.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
-                                
-                                // Color badges for order status
-                                let badgeColor = "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400";
-                                if (order.orderStatus === 'delivered') {
-                                    badgeColor = "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-500/20";
-                                } else if (order.orderStatus === 'pending') {
-                                    badgeColor = "bg-amber-500/10 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/20";
-                                } else if (order.orderStatus === 'processing' || order.orderStatus === 'confirmed') {
-                                    badgeColor = "bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400 border border-blue-500/20";
-                                } else if (order.orderStatus === 'cancelled' || order.orderStatus === 'refunded') {
-                                    badgeColor = "bg-rose-500/10 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400 border border-rose-500/20";
-                                }
-
-                                return (
-                                    <tr key={order.id} className="hover:bg-slate-50/40 dark:hover:bg-slate-850/30 transition-colors text-sm font-semibold text-slate-700 dark:text-slate-300">
-                                        <td className="px-8 py-4 font-extrabold text-slate-900 dark:text-white">#{order.id}</td>
-                                        <td className="px-6 py-4">{customerName}</td>
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-2">
-                                                <Badge variant="outline" className="bg-slate-50 dark:bg-slate-950 font-semibold px-2 py-0.5 rounded text-[10px]">
-                                                    {order.directSellingProduct ? '⚡ Direct' : '✨ Custom'}
-                                                </Badge>
-                                                <span className="line-clamp-1">{productName}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 font-extrabold text-slate-900 dark:text-white">₹{parseFloat(order.totalAmount).toLocaleString()}</td>
-                                        <td className="px-6 py-4 text-xs text-slate-500">{formattedDate}</td>
-                                        <td className="px-6 py-4">
-                                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${badgeColor}`}>
-                                                {order.orderStatus}
-                                            </span>
-                                        </td>
-                                        <td className="px-8 py-4 text-right">
-                                            <Link href={`/admin/orders?searchQuery=${order.id}`}>
-                                                <Button size="sm" variant="ghost" className="h-8 rounded-lg font-bold text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50/50">
-                                                    Manage
-                                                </Button>
-                                            </Link>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </CardContent>
-        </Card>
       </div>
     </div>
   );

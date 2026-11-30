@@ -1,10 +1,7 @@
 'use server';
 
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
-import fs from 'fs';
 import { db } from '@/db';
-import { getStorageDir, resolveUploadPath } from '@/lib/storage';
+import { saveFileToGoogleStorage, deleteStoredFile } from '@/lib/storage';
 import { designUploads } from '@/db/schema';
 import { getSession } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
@@ -61,19 +58,13 @@ export async function getDesignUpload(id: number) {
 async function processAndSaveFile(file: File, userFolder: string): Promise<string> {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
-
-    const publicUploadsDir = getStorageDir('public');
-    const uploadsDir = join(publicUploadsDir, 'designs', userFolder);
-    if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-
-    const uniqueFilename = `${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
-    const filePath = join(uploadsDir, uniqueFilename);
-    const relativePath = `/uploads/designs/${userFolder}/${uniqueFilename}`;
-    
-    await writeFile(filePath, buffer);
-    return relativePath;
+    const saved = await saveFileToGoogleStorage(
+        buffer,
+        `designs/${userFolder}`,
+        file.name,
+        file.type || 'application/octet-stream'
+    );
+    return saved.url;
 }
 
 
@@ -139,15 +130,7 @@ export async function uploadDesign(formData: FormData) {
 
             if (isNewFile) {
                 // Delete old file
-                const pathParts = existingUpload.filePath.replace('/uploads/', '').split('/');
-                const oldFilePath = resolveUploadPath('public', pathParts);
-                if (oldFilePath && fs.existsSync(oldFilePath)) {
-                    try {
-                        fs.unlinkSync(oldFilePath);
-                    } catch (err) {
-                        console.error(`Failed to delete old file: ${oldFilePath}`, err);
-                    }
-                }
+                await deleteStoredFile(existingUpload.filePath);
                 
                 const newFilePath = await processAndSaveFile(file, userFolder);
                 updateValues.filePath = newFilePath;
@@ -321,28 +304,10 @@ export async function deleteUpload(id: number) {
         throw new Error('Upload not found or you do not have permission to delete it.');
     }
     
-    // Delete main file from filesystem
-    const mainPathParts = upload.filePath.replace('/uploads/', '').split('/');
-    const mainFilePath = resolveUploadPath('public', mainPathParts);
-    if (mainFilePath && fs.existsSync(mainFilePath)) {
-        try {
-            fs.unlinkSync(mainFilePath);
-        } catch (e) {
-            console.error(`Failed to delete file: ${mainFilePath}`, e);
-        }
-    }
-    
-    // Delete thumbnail file from filesystem
+    // Delete main file and thumbnail from Google/Firebase Storage and local filesystem
+    await deleteStoredFile(upload.filePath);
     if (upload.thumbnailPath) {
-        const thumbPathParts = upload.thumbnailPath.replace('/uploads/', '').split('/');
-        const thumbFilePath = resolveUploadPath('public', thumbPathParts);
-        if (thumbFilePath && fs.existsSync(thumbFilePath)) {
-            try {
-                fs.unlinkSync(thumbFilePath);
-            } catch (e) {
-                console.error(`Failed to delete thumbnail file: ${thumbFilePath}`, e);
-            }
-        }
+        await deleteStoredFile(upload.thumbnailPath);
     }
 
 
@@ -373,19 +338,13 @@ export async function uploadShipmentAttachment(formData: FormData) {
         const userFolder = session.sub;
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
-
-        const publicUploadsDir = getStorageDir('public');
-        const uploadsDir = join(publicUploadsDir, 'shipments', userFolder);
-        if (!fs.existsSync(uploadsDir)) {
-            fs.mkdirSync(uploadsDir, { recursive: true });
-        }
-
-        const uniqueFilename = `${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
-        const filePath = join(uploadsDir, uniqueFilename);
-        const relativePath = `/uploads/shipments/${userFolder}/${uniqueFilename}`;
-        
-        await writeFile(filePath, buffer);
-        return { success: true, url: relativePath };
+        const saved = await saveFileToGoogleStorage(
+            buffer,
+            `shipments/${userFolder}`,
+            file.name,
+            file.type || 'application/octet-stream'
+        );
+        return { success: true, url: saved.url };
     } catch (e) {
         console.error('Error in uploadShipmentAttachment:', e);
         return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -416,19 +375,13 @@ export async function uploadProfileImage(formData: FormData) {
         const userFolder = session.sub;
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
-
-        const publicUploadsDir = getStorageDir('public');
-        const uploadsDir = join(publicUploadsDir, 'avatars', userFolder);
-        if (!fs.existsSync(uploadsDir)) {
-            fs.mkdirSync(uploadsDir, { recursive: true });
-        }
-
-        const uniqueFilename = `${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
-        const filePath = join(uploadsDir, uniqueFilename);
-        const relativePath = `/uploads/avatars/${userFolder}/${uniqueFilename}`;
-        
-        await writeFile(filePath, buffer);
-        return { success: true, url: relativePath };
+        const saved = await saveFileToGoogleStorage(
+            buffer,
+            `avatars/${userFolder}`,
+            file.name,
+            file.type || 'image/webp'
+        );
+        return { success: true, url: saved.url };
     } catch (e) {
         console.error('Error in uploadProfileImage:', e);
         return { success: false, error: e instanceof Error ? e.message : String(e) };

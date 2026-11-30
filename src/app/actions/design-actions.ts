@@ -9,33 +9,33 @@ import { revalidatePath } from 'next/cache';
 import { getSession } from '@/lib/auth';
 
 const designSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  productSlug: z.string(),
-  width: z.number(),
-  height: z.number(),
-  quantity: z.number(),
-  elements: z.any(),
-  background: z.any(),
-  guides: z.any().optional(),
-  productId: z.number().optional().nullable(),
-  subProductId: z.number().optional().nullable(),
-  customisation: z.record(z.any()).optional(),
-  thumbnailUrl: z.string().optional().nullable(),
+    name: z.string().min(1, 'Name is required'),
+    productSlug: z.string(),
+    width: z.number(),
+    height: z.number(),
+    quantity: z.number(),
+    elements: z.any(),
+    background: z.any(),
+    guides: z.any().optional(),
+    productId: z.number().optional().nullable(),
+    subProductId: z.number().optional().nullable(),
+    customisation: z.record(z.any()).optional(),
+    thumbnailUrl: z.string().optional().nullable(),
 });
 
 const updateDesignSchema = designSchema.extend({
-  id: z.number(),
-  verificationId: z.string().optional().nullable(),
-  contestId: z.string().optional().nullable(),
+    id: z.number(),
+    verificationId: z.string().optional().nullable(),
+    contestId: z.string().optional().nullable(),
 });
 
 
 export async function getSavedDesigns(productSlug: string) {
     const session = await getSession();
     if (!session?.sub) {
-        return []; 
+        return [];
     }
-    
+
     return await db.query.designs.findMany({
         where: and(
             eq(designs.userId, session.sub),
@@ -52,11 +52,11 @@ export async function saveDesign(data: z.infer<typeof designSchema>) {
     }
 
     const validated = designSchema.parse(data);
-    
+
     // If admin, use the system admin ID (template user ID)
     const adminRoles = ['admin', 'super_admin', 'company_admin', 'designer'];
-    const saveUserId = (session.role && adminRoles.includes(session.role)) 
-        ? '00000000-0000-0000-0000-000000000000' 
+    const saveUserId = (session.role && adminRoles.includes(session.role))
+        ? '00000000-0000-0000-0000-000000000000'
         : session.sub;
 
     const result = await db.insert(designs).values({
@@ -89,14 +89,14 @@ export async function updateDesign(data: z.infer<typeof updateDesignSchema>) {
     if (!existingDesign) {
         throw new Error('Design not found.');
     }
-    
+
     // Authorization check
     let isAuthorized = false;
     // Case 1: User is the owner of the design.
     if (existingDesign.userId === session.sub) {
         isAuthorized = true;
     }
-    
+
     // Case 2: User is an admin or authorized staff.
     const adminRoles = ['admin', 'super_admin', 'company_admin', 'designer', 'printer', 'accounts'];
     if (!isAuthorized && session.role && adminRoles.includes(session.role)) {
@@ -175,9 +175,9 @@ export async function updateDesign(data: z.infer<typeof updateDesignSchema>) {
             }
         }
     }
-    
+
     const result = await db.update(designs)
-        .set({ 
+        .set({
             name: validated.name,
             quantity: validated.quantity,
             width: validated.width,
@@ -222,7 +222,7 @@ export async function deleteDesign(id: number) {
     }
 
     await db.delete(designs).where(eq(designs.id, id));
-    
+
     revalidatePath('/design/*');
     revalidatePath('/freelancer/designs');
 }

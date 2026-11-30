@@ -125,6 +125,7 @@ const subProductSchema = z.object({
 export async function getProducts() {
   return await db.query.products.findMany({
     with: {
+      collection: true,
       subProducts: {
         orderBy: [asc(subProducts.createdAt)],
         with: {

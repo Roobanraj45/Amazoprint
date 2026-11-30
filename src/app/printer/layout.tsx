@@ -11,12 +11,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { getUnreadMessageCount } from "@/app/actions/message-actions";
+import { playSoftNotificationTone } from "@/lib/soft-sound";
 
 export default function PrinterLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [unreadCount, setUnreadCount] = useState(0);
-  const prevCountRef = React.useRef(0);
+  const prevCountRef = React.useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -31,15 +32,8 @@ export default function PrinterLayout({ children }: { children: React.ReactNode 
       if (typeof document !== 'undefined' && document.hidden) return;
       getUnreadMessageCount().then(count => {
         setUnreadCount(count);
-        if (count > prevCountRef.current) {
-          // Play audio chime
-          try {
-            const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-500.wav');
-            audio.volume = 0.45;
-            audio.play();
-          } catch (e) {
-            console.log('Audio playback blocked');
-          }
+        if (prevCountRef.current !== null && count > prevCountRef.current) {
+          playSoftNotificationTone();
 
           // Native Notification
           if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
@@ -54,7 +48,7 @@ export default function PrinterLayout({ children }: { children: React.ReactNode 
     };
 
     checkUnread();
-    const interval = setInterval(checkUnread, 30000);
+    const interval = setInterval(checkUnread, 45000);
     const handleVisibility = () => {
       if (!document.hidden) checkUnread();
     };

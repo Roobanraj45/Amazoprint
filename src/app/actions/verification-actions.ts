@@ -7,10 +7,7 @@ import { designVerifications, designs, designUploads, users, verificationMessage
 import { and, eq, desc, isNull, or, inArray, isNotNull } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { getSession } from '@/lib/auth';
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
-import fs from 'fs';
-import { getStorageDir, resolveUploadPath } from '@/lib/storage';
+import { saveFileToGoogleStorage, deleteStoredFile } from '@/lib/storage';
 
 const verificationSchema = z.object({
   title: z.string().min(1, 'Title is required.'),
@@ -213,22 +210,18 @@ export async function uploadVerificationRevision(formData: FormData) {
         throw new Error('Verification job not found or you are not assigned to it.');
     }
 
-    // Always save the new file first
+    // Always save the new file first (to Google/Firebase Storage + local fallback)
     const userFolder = job.userId; // Save to client's folder for consistency
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    const publicUploadsDir = getStorageDir('public');
-    const uploadsDir = join(publicUploadsDir, 'designs', userFolder);
-    if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-
-    const uniqueFilename = `${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
-    const filePath = join(uploadsDir, uniqueFilename);
-    const relativePath = `/uploads/designs/${userFolder}/${uniqueFilename}`;
-    
-    await writeFile(filePath, buffer);
+    const saved = await saveFileToGoogleStorage(
+        buffer,
+        `designs/${userFolder}`,
+        file.name,
+        file.type || 'application/octet-stream'
+    );
+    const relativePath = saved.url;
 
     // Check if there's an existing upload to update
     if (job.uploadId) {
@@ -236,11 +229,7 @@ export async function uploadVerificationRevision(formData: FormData) {
         try {
             const oldUpload = await db.query.designUploads.findFirst({ where: eq(designUploads.id, job.uploadId) });
             if (oldUpload?.filePath) {
-                const pathParts = oldUpload.filePath.replace('/uploads/', '').split('/');
-                const oldFilePath = resolveUploadPath('public', pathParts);
-                 if (oldFilePath && fs.existsSync(oldFilePath)) {
-                    fs.unlinkSync(oldFilePath);
-                }
+                await deleteStoredFile(oldUpload.filePath);
             }
         } catch (e) {
             console.error("Could not delete old upload file, proceeding with DB update.", e);

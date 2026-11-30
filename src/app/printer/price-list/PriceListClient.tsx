@@ -286,7 +286,7 @@ export function PriceListClient({ initialPriceList }: PriceListClientProps) {
                         </div>
                         <h1 className="text-xl md:text-2xl font-extrabold tracking-tight">Printing Price Lists</h1>
                         <p className="text-slate-400 font-medium text-[11px] max-w-xl">
-                            Configure standard pricing matrix categories, specifications, paper variants, and bulk quantitive cost payout tiers.
+                            Select catalog Products &amp; Sub-Products and submit your pricing matrix. <strong className="text-emerald-300">All prices entered are inclusive of GST.</strong>
                         </p>
                     </div>
 

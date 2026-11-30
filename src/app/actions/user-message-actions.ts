@@ -138,16 +138,33 @@ export async function markUserMessagesAsRead(senderId: string, senderType: 'user
   const session = await getSession();
   if (!session?.sub) throw new Error('Unauthorized');
 
-  await db.update(usersMessaging)
-    .set({ isRead: true })
-    .where(
-      and(
-        eq(usersMessaging.senderId, senderId),
-        eq(usersMessaging.senderType, senderType),
-        eq(usersMessaging.receiverId, session.sub),
-        eq(usersMessaging.isRead, false)
-      )
-    );
+  const adminRoles = ['admin', 'super_admin', 'company_admin', 'designer', 'accounts', 'printer'];
+  const isAdmin = adminRoles.includes(session.role);
+
+  if (senderType === 'user' && isAdmin) {
+    // Any active admin reading a user's thread marks all unread messages from that user to admin as read
+    await db.update(usersMessaging)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(usersMessaging.senderId, senderId),
+          eq(usersMessaging.senderType, 'user'),
+          eq(usersMessaging.receiverType, 'admin'),
+          eq(usersMessaging.isRead, false)
+        )
+      );
+  } else {
+    await db.update(usersMessaging)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(usersMessaging.senderId, senderId),
+          eq(usersMessaging.senderType, senderType),
+          eq(usersMessaging.receiverId, session.sub),
+          eq(usersMessaging.isRead, false)
+        )
+      );
+  }
 
   revalidatePath('/client/messages');
   revalidatePath('/freelancer/messages');
@@ -162,14 +179,23 @@ export async function getUnreadUserMessageCount() {
   const session = await getSession();
   if (!session?.sub) return 0;
 
+  const adminRoles = ['admin', 'super_admin', 'company_admin', 'designer', 'accounts', 'printer'];
+  const isAdmin = adminRoles.includes(session.role);
+
   const [unreadCountResult] = await db
     .select({ count: count() })
     .from(usersMessaging)
     .where(
-      and(
-        eq(usersMessaging.receiverId, session.sub),
-        eq(usersMessaging.isRead, false)
-      )
+      isAdmin
+        ? and(
+            eq(usersMessaging.receiverType, 'admin'),
+            eq(usersMessaging.isRead, false)
+          )
+        : and(
+            eq(usersMessaging.receiverId, session.sub),
+            eq(usersMessaging.receiverType, 'user'),
+            eq(usersMessaging.isRead, false)
+          )
     );
 
   return unreadCountResult?.count || 0;

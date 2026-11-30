@@ -1,4 +1,4 @@
-import { getAdminOrderDetails, getApprovedPrinters } from "@/app/actions/order-actions";
+import { getAdminOrderDetails, getApprovedPrinters, getPrinterQuotationsForOrder } from "@/app/actions/order-actions";
 import { getActiveFreelancers } from "@/app/actions/verification-actions";
 import { getDieCuts } from "@/app/actions/die-cut-actions";
 import { notFound } from "next/navigation";
@@ -31,10 +31,11 @@ export default async function AdminOrderDetailsPage({ params }: { params: { orde
         notFound();
     }
 
-    const [order, approvedPrinters, activeFreelancers] = await Promise.all([
+    const [order, approvedPrinters, activeFreelancers, printerQuotations] = await Promise.all([
         getAdminOrderDetails(orderId),
         getApprovedPrinters(),
-        getActiveFreelancers()
+        getActiveFreelancers(),
+        getPrinterQuotationsForOrder(orderId)
     ]);
 
     if (!order) {
@@ -809,6 +810,7 @@ export default async function AdminOrderDetailsPage({ params }: { params: { orde
                                 currentPrinterId={order.printerAssigned}
                                 currentPrintingAmount={order.printingAmount}
                                 printers={approvedPrinters as any}
+                                quotations={printerQuotations}
                                 printerPayments={(order as any).printerPayments}
                                 directSellingProduct={order.directSellingProduct as any}
                                 quantity={order.quantity}

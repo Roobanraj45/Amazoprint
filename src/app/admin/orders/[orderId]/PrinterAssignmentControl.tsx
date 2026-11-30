@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from "react";
-import { assignPrinterToOrder, recordPrinterPayment } from "@/app/actions/order-actions";
+import { assignPrinterToOrder, recordPrinterPayment, type PrinterQuotation } from "@/app/actions/order-actions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,7 @@ interface PrinterAssignmentControlProps {
     currentPrinterId: string | null;
     currentPrintingAmount: string;
     printers: Printer[];
+    quotations?: PrinterQuotation[];
     printerPayments?: PrinterPayment[];
     directSellingProduct?: DirectSellingProductInfo | null;
     quantity?: number;
@@ -54,6 +55,7 @@ export function PrinterAssignmentControl({
     currentPrinterId, 
     currentPrintingAmount, 
     printers,
+    quotations = [],
     printerPayments = [],
     directSellingProduct,
     quantity = 1,
@@ -118,6 +120,7 @@ export function PrinterAssignmentControl({
 
     // Core states
     const [selectedPrinter, setSelectedPrinter] = useState<string>(currentPrinterId || "none");
+    const [showAllQuotes, setShowAllQuotes] = useState<boolean>(false);
     const [amount, setAmount] = useState<string>(
         currentPrintingAmount && currentPrintingAmount !== "0.00" 
             ? currentPrintingAmount 
@@ -301,6 +304,154 @@ export function PrinterAssignmentControl({
                     ))}
                 </SelectContent>
             </Select>
+
+            {/* Printer Quotations from Uploaded Price Lists */}
+            {quotations.length > 0 && (() => {
+                const matchedQuotes = quotations.filter((q) => q.isProductMatch);
+                const visibleQuotes = showAllQuotes || matchedQuotes.length === 0 ? quotations : matchedQuotes;
+
+                const applyQuotation = (q: PrinterQuotation, chosenPrice?: number) => {
+                    const price = chosenPrice ?? q.recommendedPrice;
+                    setSelectedPrinter(q.printerId);
+                    setAmount(price.toFixed(2));
+                    toast({
+                        title: "Quotation Selected",
+                        description: `${q.companyName || q.printerName} selected at ₹${price.toFixed(2)} (Tier: ${q.matchedTierQty} qty).`,
+                    });
+                };
+
+                return (
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50/70 via-teal-50/40 to-slate-50 dark:from-emerald-950/25 dark:via-teal-950/15 dark:to-slate-900 border border-emerald-200/70 dark:border-emerald-800/50 space-y-2.5 shadow-sm">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[10px] font-black text-emerald-950 dark:text-emerald-300 uppercase tracking-wider">
+                                <Tag size={13} className="text-emerald-600 dark:text-emerald-400" />
+                                <span>Printer Quotations (Qty: {orderQty})</span>
+                            </div>
+                            {matchedQuotes.length > 0 && quotations.length > matchedQuotes.length && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAllQuotes((prev) => !prev)}
+                                    className="text-[9px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                                >
+                                    {showAllQuotes ? `Matched only (${matchedQuotes.length})` : `Show all (${quotations.length})`}
+                                </button>
+                            )}
+                        </div>
+
+                        {matchedQuotes.length === 0 && (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-1.5 rounded-xl border border-amber-200/60">
+                                No exact product match in uploaded price lists. Showing all available printer quotes:
+                            </p>
+                        )}
+
+                        <div className="max-h-60 overflow-y-auto space-y-2 pr-0.5">
+                            {visibleQuotes.map((q) => {
+                                const isSelected =
+                                    selectedPrinter === q.printerId &&
+                                    (parseFloat(amount) === q.recommendedPrice ||
+                                        parseFloat(amount) === q.singleSidePrice ||
+                                        parseFloat(amount) === q.doubleSidePrice);
+
+                                return (
+                                    <div
+                                        key={q.priceListId}
+                                        className={cn(
+                                            "p-2.5 rounded-xl border transition-all bg-white/90 dark:bg-slate-900/90 space-y-2",
+                                            isSelected
+                                                ? "border-emerald-500 ring-1 ring-emerald-500/40 bg-emerald-50/50 dark:bg-emerald-950/30"
+                                                : "border-slate-200/80 dark:border-slate-800 hover:border-emerald-300"
+                                        )}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                                        {q.companyName || q.printerName}
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            "text-[8px] font-bold px-1.5 py-0.5 rounded-full uppercase",
+                                                            q.approvalStatus === 'approved'
+                                                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                                                : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+                                                        )}
+                                                    >
+                                                        {q.approvalStatus}
+                                                    </span>
+                                                    {q.isExactQtyMatch && (
+                                                        <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                                                            Exact Qty
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                                                    {q.categoryName} → {q.productName}
+                                                    {q.gsm ? ` · ${q.gsm} GSM` : ''}
+                                                    {q.size ? ` · ${q.size}` : ''}
+                                                    {q.city ? ` · ${q.city}` : ''}
+                                                </p>
+                                            </div>
+
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={isSelected ? "default" : "outline"}
+                                                onClick={() => applyQuotation(q)}
+                                                className={cn(
+                                                    "h-7 px-2.5 text-[10px] font-bold rounded-lg shrink-0",
+                                                    isSelected
+                                                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                        : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                                )}
+                                            >
+                                                {isSelected ? (
+                                                    <>
+                                                        <Check size={11} className="mr-1" /> Selected
+                                                    </>
+                                                ) : (
+                                                    `Pick ₹${q.recommendedPrice.toFixed(0)}`
+                                                )}
+                                            </Button>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[9px]">
+                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                                                Tier: {q.matchedTierQty} qty
+                                            </span>
+                                            {q.singleSidePrice !== null && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => applyQuotation(q, q.singleSidePrice!)}
+                                                    className="px-2 py-0.5 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold transition-colors"
+                                                >
+                                                    1-Side: ₹{q.singleSidePrice.toFixed(2)}
+                                                </button>
+                                            )}
+                                            {q.doubleSidePrice !== null && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => applyQuotation(q, q.doubleSidePrice!)}
+                                                    className="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 font-bold transition-colors"
+                                                >
+                                                    2-Side: ₹{q.doubleSidePrice.toFixed(2)}
+                                                </button>
+                                            )}
+                                            {q.workingDays && (
+                                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500">
+                                                    {q.workingDays} days
+                                                </span>
+                                            )}
+                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500">
+                                                {q.shippingType === 'included' ? 'Ship. Incl.' : 'Ship. Excl.'} · Incl. GST
+                                            </span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* Direct Selling Base Price & Payout Suggestion Card */}
             {directSellingProduct && (
