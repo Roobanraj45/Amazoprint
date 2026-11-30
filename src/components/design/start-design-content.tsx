@@ -172,80 +172,92 @@ export function StartDesignContent() {
     return valid.slice(0, 6);
   }, [minOrderQty, maxOrderQty, activePriceSlabs]);
 
+  const productSlugParam = typeof params?.productId === 'string'
+    ? params.productId
+    : Array.isArray(params?.productId)
+    ? params.productId[0]
+    : '';
+  const subProductIdParam = searchParams.get('subProductId');
+
   useEffect(() => {
     async function fetchData() {
       setLoading(true);
-      const productId = params.productId as string;
-      const subProductId = searchParams.get('subProductId');
+      try {
+        const productId = productSlugParam;
+        const subProductId = subProductIdParam;
 
-      if (!productId) {
-        router.push('/products');
-        return;
-      }
-      
-      const [productData, sessionData] = await Promise.all([
-        getProductBySlug(productId),
-        getSession(),
-      ]);
-      
-      setSession(sessionData);
-
-      if (productData) {
-        setProduct(productData);
-        let sp = subProductId ? productData.subProducts.find(s => s.id === Number(subProductId)) : null;
-        if (!sp && productData.subProducts && productData.subProducts.length > 0) {
-          sp = productData.subProducts.find(s => s.isActive) || productData.subProducts[0];
+        if (!productId) {
+          router.push('/products');
+          return;
         }
-        if (sp) {
-            setSubProduct(sp);
-            if (!sp.spotUvAllowed) {
-                setSpotUv(false);
-            }
-            const configuredPages = sp.maxPages || 1;
-            const paramPages = searchParams.get('pages');
-            if (paramPages && !isNaN(parseInt(paramPages, 10))) {
-                setPages(paramPages);
-            } else {
-                setPages(String(configuredPages));
-            }
-            const paramQty = searchParams.get('quantity');
-            if (paramQty && !isNaN(parseInt(paramQty, 10))) {
-                setQuantity(paramQty);
-            } else if (Array.isArray((sp as any)?.priceSlabs) && (sp as any).priceSlabs.length > 0) {
-                const firstActive = (sp as any).priceSlabs.find((s: any) => s.isActive !== false);
-                if (firstActive) {
-                    setQuantity(String(firstActive.quantity));
-                } else if ((sp as any)?.minOrderQuantity) {
-                    setQuantity(String((sp as any).minOrderQuantity));
-                }
-            } else if ((sp as any)?.minOrderQuantity) {
-                setQuantity(String((sp as any).minOrderQuantity));
-            }
-            const spSizes = ((sp as any).sizes as any[] || []).filter((s: any) => s.isActive);
-            const paramSizeId = searchParams.get('sizeId');
-            if (paramSizeId && spSizes.some((s: any) => s.id === paramSizeId)) {
-                setSelectedSizeId(paramSizeId);
-            } else if (spSizes.length > 0 && !selectedSizeId) {
-                const def = spSizes.find((s: any) => s.isDefault) || spSizes[0];
-                setSelectedSizeId(def.id);
-            }
-            setLoadingPricing(true);
-            getPricingRulesForSubProduct(sp.id).then(rules => {
-                setPricingRules(rules);
-                setLoadingPricing(false);
-            });
+        
+        const [productData, sessionData] = await Promise.all([
+          getProductBySlug(productId),
+          getSession(),
+        ]);
+        
+        setSession(sessionData);
+
+        if (productData) {
+          setProduct(productData);
+          let sp = subProductId ? productData.subProducts.find(s => s.id === Number(subProductId)) : null;
+          if (!sp && productData.subProducts && productData.subProducts.length > 0) {
+            sp = productData.subProducts.find(s => s.isActive) || productData.subProducts[0];
+          }
+          if (sp) {
+              setSubProduct(sp);
+              if (!sp.spotUvAllowed) {
+                  setSpotUv(false);
+              }
+              const configuredPages = sp.maxPages || 1;
+              const paramPages = searchParams.get('pages');
+              if (paramPages && !isNaN(parseInt(paramPages, 10))) {
+                  setPages(paramPages);
+              } else {
+                  setPages(String(configuredPages));
+              }
+              const paramQty = searchParams.get('quantity');
+              if (paramQty && !isNaN(parseInt(paramQty, 10))) {
+                  setQuantity(paramQty);
+              } else if (Array.isArray((sp as any)?.priceSlabs) && (sp as any).priceSlabs.length > 0) {
+                  const firstActive = (sp as any).priceSlabs.find((s: any) => s.isActive !== false);
+                  if (firstActive) {
+                      setQuantity(String(firstActive.quantity));
+                  } else if ((sp as any)?.minOrderQuantity) {
+                      setQuantity(String((sp as any).minOrderQuantity));
+                  }
+              } else if ((sp as any)?.minOrderQuantity) {
+                  setQuantity(String((sp as any).minOrderQuantity));
+              }
+              const spSizes = ((sp as any).sizes as any[] || []).filter((s: any) => s.isActive);
+              const paramSizeId = searchParams.get('sizeId');
+              if (paramSizeId && spSizes.some((s: any) => s.id === paramSizeId)) {
+                  setSelectedSizeId(paramSizeId);
+              } else if (spSizes.length > 0 && !selectedSizeId) {
+                  const def = spSizes.find((s: any) => s.isDefault) || spSizes[0];
+                  setSelectedSizeId(def.id);
+              }
+              setLoadingPricing(true);
+              getPricingRulesForSubProduct(sp.id).then(rules => {
+                  setPricingRules(rules);
+                  setLoadingPricing(false);
+              }).catch(() => setLoadingPricing(false));
+          } else {
+              setSubProduct(null);
+          }
         } else {
-            setSubProduct(null);
+          router.push('/products');
+          return;
         }
-      } else {
-        router.push('/products');
-        return;
+      } catch (err) {
+        console.error('Failed to load start design page:', err);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     }
 
     fetchData();
-  }, [params, searchParams, router]);
+  }, [productSlugParam, subProductIdParam, router]);
 
   const handleSubProductChange = useCallback((sp: SubProductData) => {
     setSubProduct(sp);

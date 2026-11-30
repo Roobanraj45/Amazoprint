@@ -218,11 +218,30 @@ export function PrinterAssignmentControl({
             return;
         }
 
+        const targetPrinterId = selectedPrinter !== "none" ? selectedPrinter : currentPrinterId;
+        if (!targetPrinterId) {
+            toast({
+                title: "No printer selected",
+                description: "Please select and assign a printer first.",
+                variant: "destructive"
+            });
+            return;
+        }
+
         startTransition(async () => {
             try {
+                // If printing cost or printer was updated in UI (e.g. from quotation), save it first
+                if (hasAssignmentChanges) {
+                    await assignPrinterToOrder(
+                        orderId,
+                        targetPrinterId,
+                        amount || "0.00"
+                    );
+                }
+
                 const result = await recordPrinterPayment({
                     orderId,
-                    printerId: currentPrinterId!,
+                    printerId: targetPrinterId,
                     amount: installmentAmount,
                     paymentMethod: "bank_transfer",
                     referenceNumber: refNumber,
@@ -416,7 +435,7 @@ export function PrinterAssignmentControl({
 
                                         <div className="flex flex-wrap items-center gap-1.5 text-[9px]">
                                             <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
-                                                Tier: {q.matchedTierQty} qty
+                                                Tier: {q.matchedTierQty} · Client Qty: {q.orderQuantity || orderQty}
                                             </span>
                                             {q.singleSidePrice !== null && (
                                                 <button
@@ -425,6 +444,7 @@ export function PrinterAssignmentControl({
                                                     className="px-2 py-0.5 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold transition-colors"
                                                 >
                                                     1-Side: ₹{q.singleSidePrice.toFixed(2)}
+                                                    {q.unitSingleSidePrice !== null ? ` (₹${q.unitSingleSidePrice}/pc × ${q.orderQuantity || orderQty})` : ''}
                                                 </button>
                                             )}
                                             {q.doubleSidePrice !== null && (
@@ -434,6 +454,7 @@ export function PrinterAssignmentControl({
                                                     className="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 font-bold transition-colors"
                                                 >
                                                     2-Side: ₹{q.doubleSidePrice.toFixed(2)}
+                                                    {q.unitDoubleSidePrice !== null ? ` (₹${q.unitDoubleSidePrice}/pc × ${q.orderQuantity || orderQty})` : ''}
                                                 </button>
                                             )}
                                             {q.workingDays && (

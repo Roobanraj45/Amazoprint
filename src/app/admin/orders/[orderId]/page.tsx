@@ -5,9 +5,10 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
+import Link from "next/link";
 import {
     IndianRupee, User, Package, Truck, CreditCard, Hash, FileText,
-    Download, ShieldCheck, Clock, Tag, Receipt, Mail, Phone, MapPin, Factory, Trophy, Sparkles, Info, Scissors
+    Download, ShieldCheck, Clock, Tag, Receipt, Mail, Phone, MapPin, Factory, Trophy, Sparkles, Info, Scissors, ArrowLeft, TrendingUp
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import Image from 'next/image';
@@ -200,11 +201,25 @@ export default async function AdminOrderDetailsPage({ params }: { params: { orde
                 <div className="absolute top-0 right-0 w-64 h-64 bg-primary/20 rounded-full blur-3xl -mr-32 -mt-32" />
                 <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-6">
                     <div className="space-y-2">
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/80 text-[10px] font-bold tracking-tight border border-white/10">
-                            <Hash className="w-3 h-3 text-primary animate-pulse" />
-                            Order Control Center
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <Link
+                                href="/admin/orders"
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold border border-white/10 transition-colors"
+                            >
+                                <ArrowLeft className="w-3 h-3" />
+                                All Orders
+                            </Link>
+                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/80 text-[10px] font-bold tracking-tight border border-white/10">
+                                <Hash className="w-3 h-3 text-primary animate-pulse" />
+                                Order Control Center
+                            </div>
                         </div>
-                        <h1 className="text-xl md:text-2xl font-extrabold tracking-tight">Order #{order.id}</h1>
+                        <div className="flex items-center gap-3 flex-wrap">
+                            <h1 className="text-xl md:text-2xl font-extrabold tracking-tight">Order #{order.id}</h1>
+                            <span className="px-3 py-0.5 rounded-full bg-white/10 text-xs font-bold text-slate-200 border border-white/10">
+                                {productName} · {subProductName}
+                            </span>
+                        </div>
                         <p className="text-slate-400 font-medium text-[11px] flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full bg-primary" />
                             Placed on {format(new Date(order.createdAt), 'PPP p')}
@@ -248,26 +263,89 @@ export default async function AdminOrderDetailsPage({ params }: { params: { orde
             )}
 
             {/* Quick Metrics Bar */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {[
-                    { label: 'Order Total', value: `₹${totalAmountVal.toLocaleString('en-IN')}`, icon: IndianRupee, color: 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20' },
-                    { label: 'Total Units', value: `${order.quantity} Units`, icon: Package, color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20' },
-                    { label: 'Printer Cost', value: `₹${parseFloat(order.printingAmount || '0').toLocaleString('en-IN')}`, icon: Receipt, color: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20' },
-                    { label: 'Delivery Target', value: order.estimatedDeliveryDate ? format(new Date(order.estimatedDeliveryDate), 'MMM dd, yyyy') : 'TBD', icon: Truck, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' },
-                ].map((stat, i) => (
-                    <Card key={i} className="border border-slate-200/60 dark:border-slate-800/80 shadow-md bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-950/50 rounded-2xl overflow-hidden hover:shadow-lg transition-all duration-300">
-                        <CardContent className="p-4 flex items-center gap-3">
-                            <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center font-bold", stat.color)}>
-                                <stat.icon size={18} />
+            {(() => {
+                const printerCostVal = parseFloat(order.printingAmount || '0') || 0;
+                const netMarginVal = totalAmountVal - printerCostVal;
+                const netMarginPct = totalAmountVal > 0 ? Math.round((netMarginVal / totalAmountVal) * 100) : 0;
+                const assignedPrinterObj = approvedPrinters.find((p: any) => p.id === order.printerAssigned);
+                const latestVerifier = (order as any).designVerifications?.[0]?.freelancer;
+
+                return (
+                    <>
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            {[
+                                { label: 'Order Total', value: `₹${totalAmountVal.toLocaleString('en-IN')}`, icon: IndianRupee, color: 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20' },
+                                { label: 'Client Ordered Qty', value: `${order.quantity} Units`, icon: Package, color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20' },
+                                { label: 'Printer Cost', value: `₹${printerCostVal.toLocaleString('en-IN')}`, icon: Receipt, color: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20' },
+                                { label: 'Est. Net Margin', value: printerCostVal > 0 ? `₹${netMarginVal.toLocaleString('en-IN')} (${netMarginPct}%)` : (order.estimatedDeliveryDate ? format(new Date(order.estimatedDeliveryDate), 'MMM dd, yyyy') : 'TBD'), icon: printerCostVal > 0 ? TrendingUp : Truck, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' },
+                            ].map((stat, i) => (
+                                <Card key={i} className="border border-slate-200/60 dark:border-slate-800/80 shadow-md bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-950/50 rounded-2xl overflow-hidden hover:shadow-lg transition-all duration-300">
+                                    <CardContent className="p-4 flex items-center gap-3">
+                                        <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center font-bold", stat.color)}>
+                                            <stat.icon size={18} />
+                                        </div>
+                                        <div>
+                                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{stat.label}</p>
+                                            <p className="text-sm font-black text-slate-900 dark:text-white tracking-tight">{stat.value}</p>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            ))}
+                        </div>
+
+                        {/* At-a-Glance Convenient Summary Strip */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+                            <div className="space-y-1">
+                                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
+                                    <User className="w-3 h-3 text-indigo-500" /> Client
+                                </span>
+                                <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                    {order.user?.name || shippingAddress?.name || 'Guest'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                    {order.user?.email || 'No email'} {shippingAddress?.phone ? `· ${shippingAddress.phone}` : ''}
+                                </p>
                             </div>
-                            <div>
-                                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{stat.label}</p>
-                                <p className="text-sm font-black text-slate-900 dark:text-white tracking-tight">{stat.value}</p>
+
+                            <div className="space-y-1">
+                                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
+                                    <MapPin className="w-3 h-3 text-rose-500" /> Delivery Destination
+                                </span>
+                                <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                    {shippingAddress ? `${shippingAddress.city || ''}, ${shippingAddress.state || ''} ${shippingAddress.zip || ''}`.trim() : 'No address'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                    {order.trackingNumber ? `Tracking: ${order.trackingNumber}` : (order.estimatedDeliveryDate ? `Target: ${format(new Date(order.estimatedDeliveryDate), 'MMM dd, yyyy')}` : delivery.days)}
+                                </p>
                             </div>
-                        </CardContent>
-                    </Card>
-                ))}
-            </div>
+
+                            <div className="space-y-1">
+                                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
+                                    <Factory className="w-3 h-3 text-emerald-500" /> Assigned Printer
+                                </span>
+                                <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                    {assignedPrinterObj ? (assignedPrinterObj.companyName || assignedPrinterObj.fullName) : 'Not Assigned Yet'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                    {printerCostVal > 0 ? `Paid: ₹${totalPrinterPaid.toFixed(0)} · Bal: ₹${remainingPrinterBalance.toFixed(0)}` : 'Select from quotations below'}
+                                </p>
+                            </div>
+
+                            <div className="space-y-1">
+                                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-400 flex items-center gap-1">
+                                    <Sparkles className="w-3 h-3 text-violet-500" /> Design &amp; Payment
+                                </span>
+                                <p className="text-xs font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                    {latestVerifier ? `Verifier: ${latestVerifier.name}` : (isDesignOrder ? 'Canvas Design' : isUploadOrder ? 'Uploaded File' : 'Direct Product')}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                    {order.payment?.transactionId ? `Txn: ${order.payment.transactionId}` : `Payment: ${order.paymentStatus.toUpperCase()}`}
+                                </p>
+                            </div>
+                        </div>
+                    </>
+                );
+            })()}
 
             {/* Main Restructured Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

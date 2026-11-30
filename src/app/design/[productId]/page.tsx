@@ -40,13 +40,26 @@ const DPI = 300;
 const MM_TO_PX = DPI / 25.4;
 
 export default async function DesignPage({ params, searchParams: searchParamsPromise }: DesignPageProps) {
-  const { productId: productSlug } = await params;
+  const { productId: rawProductSlug } = await params;
   const searchParams = await searchParamsPromise;
 
-  // Fetch product from DB using slug
-  const productData = await db.query.products.findFirst({
+  let productSlug = rawProductSlug;
+  try {
+    productSlug = decodeURIComponent(rawProductSlug).trim();
+  } catch {
+    productSlug = rawProductSlug.trim();
+  }
+
+  // Fetch product from DB using decoded slug (with numeric ID fallback)
+  let productData = await db.query.products.findFirst({
     where: eq(products.slug, productSlug),
   });
+
+  if (!productData && /^\d+$/.test(productSlug)) {
+    productData = await db.query.products.findFirst({
+      where: eq(products.id, Number(productSlug)),
+    });
+  }
 
   if (!productData) {
     notFound();

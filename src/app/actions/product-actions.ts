@@ -168,14 +168,34 @@ export async function getSubProductById(id: number) {
 }
 
 export async function getProductBySlug(slug: string) {
-  return await db.query.products.findFirst({
-    where: eq(products.slug, slug),
+  let decoded = slug;
+  try {
+    decoded = decodeURIComponent(slug).trim();
+  } catch {
+    decoded = slug.trim();
+  }
+
+  let found = await db.query.products.findFirst({
+    where: eq(products.slug, decoded),
     with: {
       subProducts: {
         orderBy: [asc(subProducts.createdAt)],
       },
     },
   });
+
+  if (!found && /^\d+$/.test(decoded)) {
+    found = await db.query.products.findFirst({
+      where: eq(products.id, Number(decoded)),
+      with: {
+        subProducts: {
+          orderBy: [asc(subProducts.createdAt)],
+        },
+      },
+    });
+  }
+
+  return found;
 }
 
 export async function createProduct(data: z.infer<typeof productSchema>) {

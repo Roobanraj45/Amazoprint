@@ -1034,6 +1034,9 @@ export interface PrinterQuotation {
     packagingCost: number;
     matchedTierQty: number | null;
     isExactQtyMatch: boolean;
+    orderQuantity: number;
+    unitSingleSidePrice: number | null;
+    unitDoubleSidePrice: number | null;
     singleSidePrice: number | null;
     doubleSidePrice: number | null;
     recommendedPrice: number;
@@ -1067,7 +1070,11 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
     const orderSize = (order.selectedSize || '').trim().toLowerCase();
 
     const customStr = JSON.stringify(order.customisation || {}).toLowerCase();
+    const customObj = typeof order.customisation === 'object' && order.customisation !== null
+        ? (order.customisation as any)
+        : {};
     const prefersDoubleSide =
+        Number(customObj.pages) === 2 ||
         customStr.includes('double') ||
         customStr.includes('both') ||
         customStr.includes('front & back') ||
@@ -1172,13 +1179,16 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
             exactTier ||
             (withinQtyTiers.length > 0 ? withinQtyTiers[withinQtyTiers.length - 1] : tiers[0]);
 
-        const primaryPrice = prefersDoubleSide
+        const unitPrimaryPrice = prefersDoubleSide
             ? (chosenTier.doubleSidePrice ?? chosenTier.singleSidePrice ?? 0)
             : (chosenTier.singleSidePrice ?? chosenTier.doubleSidePrice ?? 0);
 
-        if (primaryPrice <= 0) continue;
+        if (unitPrimaryPrice <= 0) continue;
 
         const packagingCost = row.packagingCost ? parseFloat(String(row.packagingCost)) || 0 : 0;
+        const totalSingleSidePrice = chosenTier.singleSidePrice !== null ? chosenTier.singleSidePrice * orderQty : null;
+        const totalDoubleSidePrice = chosenTier.doubleSidePrice !== null ? chosenTier.doubleSidePrice * orderQty : null;
+        const totalRecommendedPrice = unitPrimaryPrice * orderQty;
 
         quotations.push({
             priceListId: row.id,
@@ -1198,9 +1208,12 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
             packagingCost,
             matchedTierQty: chosenTier.quantity,
             isExactQtyMatch: chosenTier.quantity === orderQty,
-            singleSidePrice: chosenTier.singleSidePrice,
-            doubleSidePrice: chosenTier.doubleSidePrice,
-            recommendedPrice: primaryPrice,
+            orderQuantity: orderQty,
+            unitSingleSidePrice: chosenTier.singleSidePrice,
+            unitDoubleSidePrice: chosenTier.doubleSidePrice,
+            singleSidePrice: totalSingleSidePrice,
+            doubleSidePrice: totalDoubleSidePrice,
+            recommendedPrice: totalRecommendedPrice,
             workingDays: chosenTier.workingDays,
             gstPercentage: chosenTier.gstPercentage,
             matchScore,

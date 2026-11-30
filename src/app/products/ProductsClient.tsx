@@ -746,7 +746,7 @@ export function ProductsClient({
                                 )}
                               </div>
                               <Link
-                                href={`/design/${product.slug}/start`}
+                                href={`/design/${encodeURIComponent(product.slug || String(product.id))}/start`}
                                 className="text-xs font-bold text-[#f07000] hover:underline flex items-center gap-1"
                               >
                                 Customize {product.name} <ArrowRight className="h-3.5 w-3.5" />
@@ -758,9 +758,10 @@ export function ProductsClient({
                               {product.filteredSubs.map((sp: any, idx: number) => {
                                 const price = getEffectivePrice(sp, product);
                                 const discount = getDiscountInfo(sp);
+                                const productKey = encodeURIComponent(product.slug || String(product.id));
                                 const href = sp.id
-                                  ? `/design/${product.slug}/start?subProductId=${sp.id}`
-                                  : `/design/${product.slug}/start`;
+                                  ? `/design/${productKey}/start?subProductId=${sp.id}`
+                                  : `/design/${productKey}/start`;
                                 const hasAddons =
                                   (Array.isArray(sp.customAddonSections) &&
                                     sp.customAddonSections.length > 0) ||
@@ -962,8 +963,8 @@ export function ProductsClient({
                     <Link
                       href={
                         quickViewItem.subProduct.id
-                          ? `/design/${quickViewItem.product.slug}/start?subProductId=${quickViewItem.subProduct.id}`
-                          : `/design/${quickViewItem.product.slug}/start`
+                          ? `/design/${encodeURIComponent(quickViewItem.product.slug || String(quickViewItem.product.id))}/start?subProductId=${quickViewItem.subProduct.id}`
+                          : `/design/${encodeURIComponent(quickViewItem.product.slug || String(quickViewItem.product.id))}/start`
                       }
                     >
                       Start Customizing <ArrowRight className="h-4 w-4 ml-1.5" />
