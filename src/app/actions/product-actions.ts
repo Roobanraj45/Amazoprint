@@ -82,24 +82,24 @@ const customAddonSectionSchema = z.object({
 });
 
 const subProductSchema = z.object({
-  productId: z.number(),
+  productId: z.coerce.number(),
   name: z.string().min(1, 'Name is required'),
-  sku: z.string().optional(),
-  price: z.coerce.number().optional(),
+  sku: z.string().optional().nullable(),
+  price: z.coerce.number().optional().default(0),
   width: z.coerce.number().min(0, 'Width must be non-negative'),
   height: z.coerce.number().min(0, 'Height must be non-negative'),
-  imageUrl: z.string().optional().or(z.literal('')),
+  imageUrl: z.string().optional().nullable().or(z.literal('')),
   imageUrls: z.array(z.string()).optional().default([]),
   description: z.string().optional().nullable(),
   isActive: z.boolean().default(true),
   maxPages: z.preprocess((val) => (val === '' || val === null || val === undefined ? 1 : val), z.coerce.number().min(1)),
   spotUvAllowed: z.boolean().default(false),
-  allowedFoils: z.array(z.coerce.number()).optional(),
-  allowedDieCuts: z.array(z.coerce.number()).optional(),
+  allowedFoils: z.array(z.coerce.number()).optional().default([]),
+  allowedDieCuts: z.array(z.coerce.number()).optional().default([]),
   dieCutPrices: z.record(z.string(), z.coerce.number()).optional().default({}),
-  allowedCardTextures: z.array(z.coerce.number()).optional(),
+  allowedCardTextures: z.array(z.coerce.number()).optional().default([]),
   cardTexturePrices: z.record(z.string(), z.coerce.number()).optional().default({}),
-  allowedCustomAddons: z.array(z.coerce.number()).optional(),
+  allowedCustomAddons: z.array(z.coerce.number()).optional().default([]),
   customAddonPrices: z.record(z.string(), z.coerce.number()).optional().default({}),
   customAddonSections: z.array(customAddonSectionSchema).optional().default([]),
   unitType: z.enum(['mm', 'inch', 'ft']).optional().default('mm'),
@@ -107,7 +107,7 @@ const subProductSchema = z.object({
   hsnCode: z.string().optional().nullable(),
   minOrderQuantity: z.preprocess((val) => (val === '' || val === null || val === undefined ? 1 : val), z.coerce.number().min(1).default(1)),
   maxOrderQuantity: z.preprocess((val) => (val === '' || val === null || val === undefined ? 100000 : val), z.coerce.number().min(1).default(100000)),
-  deliveryDays: z.string().optional().default('3-5 Business Days'),
+  deliveryDays: z.string().optional().nullable().default('3-5 Business Days'),
   deliveryAmount: z.coerce.number().optional().default(0),
   allowDesignerTool: z.boolean().default(true),
   allowFreelancerContest: z.boolean().default(true),
@@ -205,9 +205,19 @@ export async function deleteProduct(id: number) {
 
 export async function createSubProduct(data: z.infer<typeof subProductSchema>) {
   const validated = subProductSchema.parse(data);
+  const cleanSku = validated.sku && validated.sku.trim().length > 0 ? validated.sku.trim() : null;
+  const cleanImageUrl = validated.imageUrl && validated.imageUrl.trim().length > 0 ? validated.imageUrl.trim() : null;
+
   const result = await db.insert(subProducts).values({
     ...validated,
+    sku: cleanSku,
+    imageUrl: cleanImageUrl,
+    price: (validated.price ?? 0).toString(),
+    width: (validated.width ?? 0).toString(),
+    height: (validated.height ?? 0).toString(),
+    backSideCost: (validated.backSideCost ?? 0).toString(),
     deliveryAmount: (validated.deliveryAmount ?? 0).toString(),
+    deliveryDays: validated.deliveryDays || '3-5 Business Days',
     deliveryTiers: validated.deliveryTiers || [],
     sampleFiles: validated.sampleFiles || [],
     taxSlabs: validated.taxSlabs || [],
@@ -229,10 +239,20 @@ export async function createSubProduct(data: z.infer<typeof subProductSchema>) {
 
 export async function updateSubProduct(id: number, data: Omit<z.infer<typeof subProductSchema>, 'productId'>) {
     const validated = subProductSchema.omit({productId: true}).parse(data);
+    const cleanSku = validated.sku && validated.sku.trim().length > 0 ? validated.sku.trim() : null;
+    const cleanImageUrl = validated.imageUrl && validated.imageUrl.trim().length > 0 ? validated.imageUrl.trim() : null;
+
     const result = await db.update(subProducts)
         .set({ 
             ...validated, 
+            sku: cleanSku,
+            imageUrl: cleanImageUrl,
+            price: (validated.price ?? 0).toString(),
+            width: (validated.width ?? 0).toString(),
+            height: (validated.height ?? 0).toString(),
+            backSideCost: (validated.backSideCost ?? 0).toString(),
             deliveryAmount: (validated.deliveryAmount ?? 0).toString(),
+            deliveryDays: validated.deliveryDays || '3-5 Business Days',
             deliveryTiers: validated.deliveryTiers || [],
             sampleFiles: validated.sampleFiles || [],
             taxSlabs: validated.taxSlabs || [],
