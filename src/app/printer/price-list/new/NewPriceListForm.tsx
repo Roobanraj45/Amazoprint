@@ -98,14 +98,44 @@ function buildSpecsFromSubProduct(product: any, subProduct: any): SpecColumn[] {
   return specs;
 }
 
-export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }) {
+export function NewPriceListForm({
+  catalogProducts,
+  dieCuts = [],
+  cardTextures = [],
+  customAddons = [],
+  foilTypes = [],
+  existingPriceList = [],
+  editingItem = null,
+}: {
+  catalogProducts: any[];
+  dieCuts?: any[];
+  cardTextures?: any[];
+  customAddons?: any[];
+  foilTypes?: any[];
+  existingPriceList?: any[];
+  editingItem?: any | null;
+}) {
   const router = useRouter();
   const { toast } = useToast();
   const [isPending, startTransition] = React.useTransition();
   const [uploading, setUploading] = React.useState(false);
 
+  const initialMatchedProduct = React.useMemo(() => {
+    if (!editingItem) return catalogProducts[0] || null;
+    const norm = (s?: string | null) => (s || '').trim().toLowerCase();
+    return (
+      catalogProducts.find(
+        (p) =>
+          norm(p.name) === norm(editingItem.subCategory) ||
+          norm(p.name) === norm(editingItem.categoryName)
+      ) ||
+      catalogProducts[0] ||
+      null
+    );
+  }, [catalogProducts, editingItem]);
+
   const [selectedProductId, setSelectedProductId] = React.useState<string>(
-    catalogProducts[0] ? String(catalogProducts[0].id) : ''
+    initialMatchedProduct ? String(initialMatchedProduct.id) : ''
   );
 
   const selectedProduct = React.useMemo(
@@ -118,8 +148,18 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
     [selectedProduct]
   );
 
+  const initialMatchedSubId = React.useMemo(() => {
+    const subs = (initialMatchedProduct?.subProducts || []).filter(
+      (sp: any) => sp.isActive !== false
+    );
+    if (!editingItem) return subs[0] ? String(subs[0].id) : '';
+    const norm = (s?: string | null) => (s || '').trim().toLowerCase();
+    const matched = subs.find((sp: any) => norm(sp.name) === norm(editingItem.productName));
+    return matched ? String(matched.id) : subs[0] ? String(subs[0].id) : '';
+  }, [initialMatchedProduct, editingItem]);
+
   const [selectedSubProductId, setSelectedSubProductId] = React.useState<string>(
-    availableSubProducts[0] ? String(availableSubProducts[0].id) : ''
+    initialMatchedSubId
   );
 
   const selectedSubProduct = React.useMemo(
@@ -127,14 +167,123 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
     [availableSubProducts, selectedSubProductId]
   );
 
+  const parsedInitialSpecs = React.useMemo(() => {
+    const raw: SpecColumn[] = Array.isArray(editingItem?.specColumns)
+      ? editingItem.specColumns
+      : [];
+    const baseSpecs: SpecColumn[] = [];
+    const initAddons: Record<string, string> = {};
+    let initSpotUv = '';
+
+    for (const col of raw) {
+      const upper = (col.name || '').toUpperCase();
+      if (upper === 'SPOT UV ADDON (₹)') {
+        initSpotUv = String(col.value || '').replace(/[^\d.]/g, '');
+      } else if (
+        upper.startsWith('DIE-CUT:') ||
+        upper === 'DIE-CUT ADDON' ||
+        upper.startsWith('TEXTURE:') ||
+        upper.startsWith('FOIL:') ||
+        upper.startsWith('ADDON:')
+      ) {
+        initAddons[col.name] = String(col.value || '').replace(/[^\d.]/g, '');
+      } else {
+        baseSpecs.push(col);
+      }
+    }
+    return { baseSpecs, initAddons, initSpotUv };
+  }, [editingItem]);
+
   const [specColumns, setSpecColumns] = React.useState<SpecColumn[]>(() =>
-    buildSpecsFromSubProduct(selectedProduct, selectedSubProduct)
+    editingItem && parsedInitialSpecs.baseSpecs.length > 0
+      ? parsedInitialSpecs.baseSpecs
+      : buildSpecsFromSubProduct(selectedProduct, selectedSubProduct)
   );
-  const [quantityTiers, setQuantityTiers] = React.useState<QuantityTier[]>(buildDefaultTiers);
-  const [shippingType, setShippingType] = React.useState<'included' | 'excluded'>('excluded');
-  const [packagingCost, setPackagingCost] = React.useState('');
-  const [remarks, setRemarks] = React.useState('');
+  const [quantityTiers, setQuantityTiers] = React.useState<QuantityTier[]>(() => {
+    if (editingItem && Array.isArray(editingItem.quantityTiers) && editingItem.quantityTiers.length > 0) {
+      return editingItem.quantityTiers.map((t: any) => ({
+        quantity: Number(t.quantity) || 100,
+        singleSidePrice: String(t.singleSidePrice ?? ''),
+        doubleSidePrice: String(t.doubleSidePrice ?? ''),
+        workingDays: String(t.workingDays ?? ''),
+        hsnCode: String(t.hsnCode ?? ''),
+        gstPercentage: String(t.gstPercentage ?? ''),
+      }));
+    }
+    return buildDefaultTiers();
+  });
+  const [shippingType, setShippingType] = React.useState<'included' | 'excluded'>(
+    editingItem?.shippingType === 'included' ? 'included' : 'excluded'
+  );
+  const [packagingCost, setPackagingCost] = React.useState(
+    editingItem?.packagingCost ? String(editingItem.packagingCost) : ''
+  );
+  const [remarks, setRemarks] = React.useState(editingItem?.remarks || '');
   const [file, setFile] = React.useState<File | null>(null);
+
+  // Restored Paper, Finish & Add-on Price fields
+  const [paperType, setPaperType] = React.useState(editingItem?.paperType || '');
+  const [finishType, setFinishType] = React.useState(editingItem?.finishType || '');
+  const [colorType, setColorType] = React.useState(editingItem?.colorType || '');
+  const [laminationType, setLaminationType] = React.useState(editingItem?.laminationType || '');
+  const [isGlossy, setIsGlossy] = React.useState(Boolean(editingItem?.isGlossy));
+  const [isMatt, setIsMatt] = React.useState(Boolean(editingItem?.isMatt));
+  const [isFAndB, setIsFAndB] = React.useState(Boolean(editingItem?.isFAndB));
+  const [spotUvPrice, setSpotUvPrice] = React.useState(parsedInitialSpecs.initSpotUv);
+  const [addonPrices, setAddonPrices] = React.useState<Record<string, string>>(
+    parsedInitialSpecs.initAddons
+  );
+
+  // Check if selected Product + Sub-Product already exists (only when adding new)
+  const existingDuplicate = React.useMemo(() => {
+    if (editingItem || !selectedProduct) return null;
+    const norm = (s?: string | null) => (s || '').trim().toLowerCase();
+    const targetProd = norm(selectedProduct.name);
+    const targetSub = norm(selectedSubProduct?.name || selectedProduct.name);
+    return (
+      existingPriceList.find(
+        (item) =>
+          norm(item.productName) === targetSub &&
+          norm(item.subCategory) === targetProd
+      ) || null
+    );
+  }, [editingItem, existingPriceList, selectedProduct, selectedSubProduct]);
+
+  const availableDieCuts = React.useMemo(() => {
+    const allowed: number[] = Array.isArray(selectedSubProduct?.allowedDieCuts)
+      ? selectedSubProduct.allowedDieCuts
+      : [];
+    return allowed.length > 0
+      ? dieCuts.filter((d) => allowed.includes(d.id))
+      : dieCuts;
+  }, [selectedSubProduct, dieCuts]);
+
+  const availableTextures = React.useMemo(() => {
+    const allowed: number[] = Array.isArray(selectedSubProduct?.allowedCardTextures)
+      ? selectedSubProduct.allowedCardTextures
+      : [];
+    return allowed.length > 0
+      ? cardTextures.filter((t) => allowed.includes(t.id))
+      : cardTextures;
+  }, [selectedSubProduct, cardTextures]);
+
+  const availableFoils = React.useMemo(() => {
+    const allowed: number[] = Array.isArray(selectedSubProduct?.allowedFoils)
+      ? selectedSubProduct.allowedFoils
+      : [];
+    return allowed.length > 0
+      ? foilTypes.filter((f) => allowed.includes(f.id))
+      : foilTypes;
+  }, [selectedSubProduct, foilTypes]);
+
+  const availableCustomAddons = React.useMemo(() => {
+    const allowed: number[] = Array.isArray(selectedSubProduct?.allowedCustomAddons)
+      ? selectedSubProduct.allowedCustomAddons
+      : [];
+    return allowed.length > 0
+      ? customAddons.filter((a) => allowed.includes(a.id))
+      : customAddons;
+  }, [selectedSubProduct, customAddons]);
 
   // When Product changes, reset Sub-Product to the first active one
   const handleProductChange = (prodId: string) => {
@@ -229,7 +378,8 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
       return;
     }
 
-    let uploadedUrl = selectedSubProduct?.imageUrl || selectedProduct?.imageUrl || '';
+    let uploadedUrl =
+      editingItem?.imageUrl || selectedSubProduct?.imageUrl || selectedProduct?.imageUrl || '';
     if (file) {
       setUploading(true);
       try {
@@ -265,7 +415,18 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
 
     startTransition(async () => {
       try {
+        const addonSpecEntries: SpecColumn[] = [];
+        if (spotUvPrice.trim()) {
+          addonSpecEntries.push({ name: 'SPOT UV ADDON (₹)', value: spotUvPrice.trim() });
+        }
+        Object.entries(addonPrices).forEach(([label, val]) => {
+          if (val && val.trim()) {
+            addonSpecEntries.push({ name: label, value: `₹${val.trim()} (incl. GST)` });
+          }
+        });
+
         const res = await savePriceListItem({
+          id: editingItem?.id,
           catalogName: `${selectedProduct.name} — ${finalSubProductName}`,
           imageUrl: uploadedUrl,
           categoryName: finalCategory,
@@ -273,12 +434,18 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
           productName: finalSubProductName,
           size: findSpec('SIZE'),
           gsm: findSpec('THICKNESS') || findSpec('GSM'),
-          laminationType: findSpec('LAMINATION'),
+          paperType: paperType.trim() || null,
+          finishType: finishType.trim() || null,
+          colorType: colorType.trim() || null,
+          laminationType: laminationType.trim() || findSpec('LAMINATION'),
+          isGlossy,
+          isMatt,
+          isFAndB,
           qty250: findQtyPrice(250) ?? findQtyPrice(200),
           qty500: findQtyPrice(500),
           qty1000: findQtyPrice(1000),
           qty5000: findQtyPrice(5000),
-          specColumns: specColumns.filter((c) => c.name.trim()),
+          specColumns: [...specColumns.filter((c) => c.name.trim()), ...addonSpecEntries],
           quantityTiers,
           shippingType,
           packagingCost: packagingCost ? Number(packagingCost) : null,
@@ -342,13 +509,39 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-8">
+            {/* Edit Mode / Duplicate Product Banner */}
+            {editingItem && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center gap-2">
+                <Info className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  Editing <strong>{editingItem.catalogName || editingItem.productName}</strong>. Saving changes will resubmit this price list for <strong>Admin Approval</strong>.
+                </span>
+              </div>
+            )}
+
+            {existingDuplicate && (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Info className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>
+                    You have already added pricing for <strong>{selectedProduct?.name} — {selectedSubProduct?.name || selectedProduct?.name}</strong>. Each product can only be added once.
+                  </span>
+                </div>
+                <Button asChild size="sm" variant="outline" className="rounded-full border-rose-300 text-rose-700 hover:bg-rose-100 font-bold text-xs">
+                  <Link href={`/printer/price-list/new?edit=${existingDuplicate.id}`}>
+                    Edit Existing Entry
+                  </Link>
+                </Button>
+              </div>
+            )}
+
             {/* Catalog Product & Sub-Product Selection */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-purple-50/50 p-5 rounded-3xl border border-purple-100">
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold text-slate-700">
                   1. Select Catalog Product <span className="text-rose-500">*</span>
                 </Label>
-                <Select value={selectedProductId} onValueChange={handleProductChange}>
+                <Select value={selectedProductId} onValueChange={handleProductChange} disabled={Boolean(editingItem)}>
                   <SelectTrigger className="h-11 rounded-xl bg-white font-semibold">
                     <SelectValue placeholder="Choose a product" />
                   </SelectTrigger>
@@ -370,7 +563,7 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
                 <Select
                   value={selectedSubProductId}
                   onValueChange={handleSubProductChange}
-                  disabled={availableSubProducts.length === 0}
+                  disabled={Boolean(editingItem) || availableSubProducts.length === 0}
                 >
                   <SelectTrigger className="h-11 rounded-xl bg-white font-semibold">
                     <SelectValue
@@ -519,6 +712,212 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
               </div>
             </div>
 
+            {/* Paper, Finish & Print Attributes */}
+            <div className="bg-slate-50/70 p-5 rounded-3xl border border-slate-200/80 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <Label className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Paper, Finish &amp; Print Specifications
+                </Label>
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isGlossy}
+                      onChange={(e) => setIsGlossy(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Glossy
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isMatt}
+                      onChange={(e) => setIsMatt(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Matte
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isFAndB}
+                      onChange={(e) => setIsFAndB(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Front &amp; Back (F&amp;B)
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-bold text-slate-600">Paper Type</Label>
+                  <Input
+                    value={paperType}
+                    onChange={(e) => setPaperType(e.target.value)}
+                    placeholder="e.g., Art Card / Ivory / Velvet"
+                    className="h-9 rounded-xl bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-bold text-slate-600">Finish Type</Label>
+                  <Input
+                    value={finishType}
+                    onChange={(e) => setFinishType(e.target.value)}
+                    placeholder="e.g., Matte / Gloss / Velvet"
+                    className="h-9 rounded-xl bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-bold text-slate-600">Color Type</Label>
+                  <Input
+                    value={colorType}
+                    onChange={(e) => setColorType(e.target.value)}
+                    placeholder="e.g., CMYK / Pantone / B&W"
+                    className="h-9 rounded-xl bg-white text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-bold text-slate-600">Lamination Type</Label>
+                  <Input
+                    value={laminationType}
+                    onChange={(e) => setLaminationType(e.target.value)}
+                    placeholder="e.g., Soft Touch / Thermal"
+                    className="h-9 rounded-xl bg-white text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Die-Cut, Foil, Texture & Custom Add-on Prices */}
+            <div className="bg-purple-50/40 p-5 rounded-3xl border border-purple-100 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Die-Cut &amp; Add-on Prices (₹ incl. GST)
+                  </Label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Enter extra charges (inclusive of GST) for die-cuts, textures, foils, spot UV, or custom add-ons.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {/* Spot UV */}
+                <div className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                  <Label className="text-[11px] font-bold text-slate-700">Spot UV Add-on (₹)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={spotUvPrice}
+                    onChange={(e) => setSpotUvPrice(e.target.value)}
+                    placeholder="0.00"
+                    className="h-9 rounded-xl text-xs"
+                  />
+                </div>
+
+                {/* Die-Cut Add-ons */}
+                {availableDieCuts.length > 0 ? (
+                  availableDieCuts.map((dc: any) => {
+                    const key = `DIE-CUT: ${dc.name}`;
+                    return (
+                      <div key={`dc-${dc.id}`} className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                        <Label className="text-[11px] font-bold text-slate-700 truncate block">
+                          Die-Cut · {dc.name} (₹)
+                        </Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={addonPrices[key] || ''}
+                          onChange={(e) => setAddonPrices((p) => ({ ...p, [key]: e.target.value }))}
+                          placeholder="0.00"
+                          className="h-9 rounded-xl text-xs"
+                        />
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                    <Label className="text-[11px] font-bold text-slate-700">Die-Cut Add-on (₹)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={addonPrices['DIE-CUT ADDON'] || ''}
+                      onChange={(e) => setAddonPrices((p) => ({ ...p, ['DIE-CUT ADDON']: e.target.value }))}
+                      placeholder="0.00"
+                      className="h-9 rounded-xl text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* Card Textures */}
+                {availableTextures.map((tx: any) => {
+                  const key = `TEXTURE: ${tx.name}`;
+                  return (
+                    <div key={`tx-${tx.id}`} className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                      <Label className="text-[11px] font-bold text-slate-700 truncate block">
+                        Texture · {tx.name} (₹)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={addonPrices[key] || ''}
+                        onChange={(e) => setAddonPrices((p) => ({ ...p, [key]: e.target.value }))}
+                        placeholder="0.00"
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                  );
+                })}
+
+                {/* Foil Types */}
+                {availableFoils.map((fl: any) => {
+                  const key = `FOIL: ${fl.name}`;
+                  return (
+                    <div key={`fl-${fl.id}`} className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                      <Label className="text-[11px] font-bold text-slate-700 truncate block">
+                        Foil · {fl.name} (₹)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={addonPrices[key] || ''}
+                        onChange={(e) => setAddonPrices((p) => ({ ...p, [key]: e.target.value }))}
+                        placeholder="0.00"
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                  );
+                })}
+
+                {/* Custom Add-ons */}
+                {availableCustomAddons.map((ad: any) => {
+                  const key = `ADDON: ${ad.name}`;
+                  return (
+                    <div key={`ad-${ad.id}`} className="space-y-1 bg-white p-3 rounded-2xl border border-slate-200/80">
+                      <Label className="text-[11px] font-bold text-slate-700 truncate block">
+                        Add-on · {ad.name} (₹)
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={addonPrices[key] || ''}
+                        onChange={(e) => setAddonPrices((p) => ({ ...p, [key]: e.target.value }))}
+                        placeholder="0.00"
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Shipping & AmazoPrint Packaging Cost */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/70 p-5 rounded-3xl border border-slate-200/80">
               <div className="space-y-2">
@@ -592,11 +991,11 @@ export function NewPriceListForm({ catalogProducts }: { catalogProducts: any[] }
               </Button>
               <Button
                 type="submit"
-                disabled={isPending || uploading}
+                disabled={isPending || uploading || Boolean(existingDuplicate)}
                 className="rounded-full px-8 h-12 bg-gradient-to-r from-purple-600 to-violet-700 hover:from-purple-700 hover:to-violet-800 font-bold shadow-lg shadow-purple-600/20"
               >
                 {isPending || uploading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                Submit for Admin Approval
+                {editingItem ? 'Update & Resubmit for Approval' : 'Submit for Admin Approval'}
               </Button>
             </div>
           </form>

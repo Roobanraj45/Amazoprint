@@ -110,8 +110,7 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
     };
 
     if (validated.id) {
-        // Update existing item
-        // Verify owner first
+        // Update existing item -> always falls back to pending for admin re-approval
         const existing = await db.query.printPriceLists.findFirst({
             where: and(eq(printPriceLists.id, validated.id), eq(printPriceLists.printPressUserId, session.sub))
         });
@@ -120,9 +119,37 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
         }
 
         await db.update(printPriceLists)
-            .set(values)
+            .set({
+                ...values,
+                approvalStatus: 'pending',
+                adminNotes: null,
+            })
             .where(eq(printPriceLists.id, validated.id));
     } else {
+        // Enforce one price list entry per product/sub-product per printer
+        const existingEntries = await db.query.printPriceLists.findMany({
+            where: eq(printPriceLists.printPressUserId, session.sub),
+            columns: {
+                id: true,
+                categoryName: true,
+                subCategory: true,
+                productName: true,
+            },
+        });
+
+        const norm = (s?: string | null) => (s || '').trim().toLowerCase();
+        const duplicate = existingEntries.find(
+            (entry) =>
+                norm(entry.productName) === norm(validated.productName) &&
+                norm(entry.subCategory) === norm(validated.subCategory)
+        );
+
+        if (duplicate) {
+            throw new Error(
+                'You have already added pricing for this product. Please edit your existing entry instead.'
+            );
+        }
+
         // Insert new item
         await db.insert(printPriceLists).values({
             ...values,
@@ -131,6 +158,7 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
     }
 
     revalidatePath('/printer/price-list');
+    revalidatePath('/admin/price-lists');
     return { success: true };
 }
 

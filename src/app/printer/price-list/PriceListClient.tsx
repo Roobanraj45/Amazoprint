@@ -459,12 +459,14 @@ export function PriceListClient({ initialPriceList }: PriceListClientProps) {
                                             <td className="py-4 px-6 md:px-8 text-right">
                                                 <div className="flex justify-end items-center gap-1.5">
                                                     <Button 
-                                                        size="icon" 
-                                                        variant="ghost" 
-                                                        onClick={() => startEdit(item)}
-                                                        className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500"
+                                                        asChild
+                                                        size="sm" 
+                                                        variant="outline" 
+                                                        className="h-8 px-3 rounded-lg border-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 font-bold text-xs gap-1.5"
                                                     >
-                                                        <Edit size={13} />
+                                                        <Link href={`/printer/price-list/new?edit=${item.id}`}>
+                                                            <Edit size={13} /> Edit
+                                                        </Link>
                                                     </Button>
                                                 </div>
                                             </td>
