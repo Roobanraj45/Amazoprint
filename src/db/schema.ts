@@ -1225,9 +1225,26 @@ export const printPriceLists = pgTable('print_price_lists', {
       gstPercentage: string;
     }>
   >().default([]),
+  sizeMatrices: jsonb('size_matrices').$type<
+    Array<{
+      sizeId: string;
+      sizeLabel: string;
+      isActive: boolean;
+      quantityTiers: Array<{
+        quantity: number;
+        singleSidePrice: string;
+        doubleSidePrice: string;
+        addonPrices: Record<string, string>;
+        packagingCost: string;
+        workingDays: string;
+        hsnCode: string;
+        gstPercentage: string;
+      }>;
+    }>
+  >().default([]),
   shippingType: varchar('shipping_type', { length: 20, enum: ['included', 'excluded'] }).default('excluded'),
   packagingCost: numeric('packaging_cost', { precision: 10, scale: 2 }),
-  approvalStatus: varchar('approval_status', { length: 20, enum: ['pending', 'approved', 'rejected'] }).default('pending').notNull(),
+  approvalStatus: varchar('approval_status', { length: 20, enum: ['draft', 'pending', 'approved', 'rejected'] }).default('pending').notNull(),
   adminNotes: text('admin_notes'),
   currency: varchar('currency', { length: 10 }).default('INR'),
   isGlossy: boolean('is_glossy').default(false),

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { SidebarProvider, Sidebar, SidebarHeader, SidebarContent, SidebarTrigger, SidebarInset, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarFooter } from "@/components/ui/sidebar"
-import { LogOut, KeyRound, ShoppingBag, Home, Trophy, Users, Palette, Sparkles, Store, Package, DollarSign, Factory, ShieldCheck, Search, Scissors, FileArchive, Layers, BarChart3, CircleDollarSign, Receipt, Truck, MessageSquare } from "lucide-react"
+import { LogOut, KeyRound, ShoppingBag, Home, Trophy, Users, Palette, Sparkles, Store, Package, DollarSign, Factory, ShieldCheck, Search, Scissors, FileArchive, Layers, BarChart3, CircleDollarSign, Receipt, Truck, MessageSquare, FlaskConical } from "lucide-react"
 import Link from "next/link"
 import { AmazoprintLogo } from '@/components/ui/logo';
 import { useRouter, usePathname } from "next/navigation";
@@ -121,6 +121,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 { href: "/admin/contests", label: "Contests", icon: <Trophy size={14} />, color: "group-hover:text-orange-500" },
                 { href: "/admin/payouts", label: "Freelancer Payouts", icon: <CircleDollarSign size={14} />, color: "group-hover:text-emerald-600" },
                 { href: "/admin/designs", label: "Designs", icon: <Palette size={14} />, color: "group-hover:text-rose-500" },
+                { href: "/admin/api-test", label: "API Test Sandbox", icon: <FlaskConical size={14} />, color: "group-hover:text-amber-500" },
             ]
         }
     ];

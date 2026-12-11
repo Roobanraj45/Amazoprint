@@ -41,6 +41,24 @@ interface QuantityTier {
   gstPercentage: string;
 }
 
+interface SizeMatrixTier {
+  quantity: number;
+  singleSidePrice: string;
+  doubleSidePrice: string;
+  addonPrices?: Record<string, string>;
+  packagingCost?: string;
+  workingDays: string;
+  hsnCode: string;
+  gstPercentage: string;
+}
+
+interface SizeMatrix {
+  sizeId: string;
+  sizeLabel: string;
+  isActive: boolean;
+  quantityTiers: SizeMatrixTier[];
+}
+
 interface AdminPriceListItem {
   id: string;
   categoryName: string;
@@ -49,6 +67,7 @@ interface AdminPriceListItem {
   imageUrl: string | null;
   specColumns?: SpecColumn[] | null;
   quantityTiers?: QuantityTier[] | null;
+  sizeMatrices?: SizeMatrix[] | null;
   shippingType?: string | null;
   packagingCost?: string | null;
   approvalStatus?: string | null;
@@ -120,6 +139,12 @@ export function AdminPriceListsClient({
         return (
           <Badge className="bg-rose-500/10 text-rose-600 border border-rose-500/20 px-2.5 py-0.5 rounded-full text-[10px] font-bold gap-1">
             <XCircle size={11} /> Rejected
+          </Badge>
+        );
+      case 'draft':
+        return (
+          <Badge className="bg-slate-500/10 text-slate-600 border border-slate-500/20 px-2.5 py-0.5 rounded-full text-[10px] font-bold gap-1">
+            Draft
           </Badge>
         );
       default:
@@ -334,7 +359,110 @@ export function AdminPriceListsClient({
                 </div>
               )}
 
-              {selectedItem.quantityTiers && selectedItem.quantityTiers.length > 0 && (
+              {selectedItem.sizeMatrices && selectedItem.sizeMatrices.length > 0 ? (
+                <div className="space-y-4">
+                  {selectedItem.sizeMatrices.map((matrix) => {
+                    const addonKeys = Array.from(
+                      new Set(
+                        matrix.quantityTiers.flatMap((t) => Object.keys(t.addonPrices || {}))
+                      )
+                    );
+                    const calcTotal = (t: SizeMatrixTier) => {
+                      const base =
+                        parseFloat(t.singleSidePrice || '0') ||
+                        parseFloat(t.doubleSidePrice || '0') ||
+                        0;
+                      const addons = Object.values(t.addonPrices || {}).reduce(
+                        (s, v) => s + (parseFloat(v || '0') || 0),
+                        0
+                      );
+                      const pkg = parseFloat(t.packagingCost || '0') || 0;
+                      return (base + addons + pkg).toFixed(2);
+                    };
+
+                    return (
+                      <div key={matrix.sizeId} className="rounded-2xl border border-slate-200 overflow-hidden">
+                        <div className="px-4 py-2.5 bg-indigo-50/70 border-b border-slate-200 flex items-center justify-between">
+                          <span className="text-xs font-black text-[#091642]">
+                            Size : {matrix.sizeLabel}
+                          </span>
+                          <Badge className="rounded-full bg-emerald-100 text-emerald-700 border-0 text-[10px]">
+                            {matrix.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs border-collapse">
+                            <thead>
+                              <tr className="bg-[#091642] text-white">
+                                <th className="p-2.5 text-left min-w-[200px]">Price / Option Details</th>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <th key={i} className="p-2.5 text-center">{t.quantity}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              <tr>
+                                <td className="p-2.5 font-bold bg-slate-50">Single Side (₹ incl. GST)</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.singleSidePrice || '—'}</td>
+                                ))}
+                              </tr>
+                              <tr>
+                                <td className="p-2.5 font-bold bg-slate-50">Double Side (₹ incl. GST)</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.doubleSidePrice || '—'}</td>
+                                ))}
+                              </tr>
+                              {addonKeys.map((k) => (
+                                <tr key={k}>
+                                  <td className="p-2.5 font-semibold bg-slate-50 text-slate-700">{k}</td>
+                                  {matrix.quantityTiers.map((t, i) => (
+                                    <td key={i} className="p-2.5 text-center">
+                                      {t.addonPrices?.[k] || '—'}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                              <tr>
+                                <td className="p-2.5 font-bold bg-slate-50">Brand Packaging (₹)</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.packagingCost || '—'}</td>
+                                ))}
+                              </tr>
+                              <tr className="bg-amber-50/50">
+                                <td className="p-2.5 font-bold bg-amber-50">Working Days</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.workingDays || '—'}</td>
+                                ))}
+                              </tr>
+                              <tr>
+                                <td className="p-2.5 font-bold bg-slate-50">HSN / SAC</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.hsnCode || '—'}</td>
+                                ))}
+                              </tr>
+                              <tr>
+                                <td className="p-2.5 font-bold bg-slate-50">GST %</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center">{t.gstPercentage || '—'}</td>
+                                ))}
+                              </tr>
+                              <tr className="bg-emerald-50">
+                                <td className="p-2.5 font-black text-emerald-900 bg-emerald-100/70">Final Total Cost (₹)</td>
+                                {matrix.quantityTiers.map((t, i) => (
+                                  <td key={i} className="p-2.5 text-center font-black text-emerald-800">
+                                    {calcTotal(t)}
+                                  </td>
+                                ))}
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : selectedItem.quantityTiers && selectedItem.quantityTiers.length > 0 && (
                 <div className="overflow-x-auto rounded-2xl border border-slate-200">
                   <table className="w-full text-xs border-collapse">
                     <thead>

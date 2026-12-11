@@ -2,10 +2,25 @@ import 'server-only';
 
 /**
  * Send a 6-digit SMS OTP to an Indian (+91) mobile number.
- * Uses MSG91 or Twilio if configured in environment variables;
+ * Uses 2Factor.in, MSG91, or Twilio if configured in environment variables;
  * otherwise logs to server console for local development/testing.
  */
 export async function sendPhoneOtp(phone: string, otp: string): Promise<{ delivered: boolean; devOtp?: string }> {
+  const twoFactorApiKey = process.env.TWO_FACTOR_API_KEY;
+  if (twoFactorApiKey) {
+    const tenDigits = phone.replace(/\D/g, '').slice(-10);
+    const templateName = (process.env.TWO_FACTOR_OTP_TEMPLATE || 'OTP').trim();
+    const url = `https://2factor.in/API/V1/${twoFactorApiKey}/SMS/+91${tenDigits}/${encodeURIComponent(otp)}/${encodeURIComponent(templateName)}`;
+
+    const res = await fetch(url, { method: 'GET' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.Status !== 'Success') {
+      console.error('2Factor SMS OTP send failed:', data);
+      throw new Error(data?.Details || 'Failed to send SMS OTP via 2Factor');
+    }
+    return { delivered: true };
+  }
+
   const msg91AuthKey = process.env.MSG91_AUTH_KEY;
   const msg91TemplateId = process.env.MSG91_OTP_TEMPLATE_ID;
 

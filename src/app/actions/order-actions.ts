@@ -1100,7 +1100,7 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
 
     for (const row of rows) {
         if (!row.printer || !row.printer.isApproved || !row.printer.isActive) continue;
-        if (row.approvalStatus === 'rejected') continue;
+        if (row.approvalStatus === 'rejected' || row.approvalStatus === 'draft') continue;
 
         const rowProd = (row.productName || '').trim().toLowerCase();
         const rowCat = (row.categoryName || '').trim().toLowerCase();
@@ -1121,7 +1121,7 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
 
         const isProductMatch = matchScore >= 20;
 
-        // Collect all quantity tiers (from JSONB quantityTiers + legacy qty250/500/1000/5000)
+        // Collect all quantity tiers (from matching sizeMatrices, else quantityTiers, else legacy qty250/500/1000/5000)
         const tiers: Array<{
             quantity: number;
             singleSidePrice: number | null;
@@ -1130,8 +1130,24 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
             gstPercentage: string | null;
         }> = [];
 
-        if (Array.isArray(row.quantityTiers) && row.quantityTiers.length > 0) {
-            for (const t of row.quantityTiers) {
+        const matrices = Array.isArray((row as any).sizeMatrices) ? (row as any).sizeMatrices : [];
+        const matchedMatrix =
+            orderSize && matrices.length > 0
+                ? matrices.find((m: any) => {
+                      const lbl = String(m.sizeLabel || '').toLowerCase();
+                      return lbl === orderSize || lbl.includes(orderSize) || orderSize.includes(lbl);
+                  })
+                : null;
+        const chosenMatrix = matchedMatrix || matrices.find((m: any) => m.isActive) || matrices[0];
+        const sourceTiers =
+            chosenMatrix && Array.isArray(chosenMatrix.quantityTiers) && chosenMatrix.quantityTiers.length > 0
+                ? chosenMatrix.quantityTiers
+                : Array.isArray(row.quantityTiers)
+                ? row.quantityTiers
+                : [];
+
+        if (sourceTiers.length > 0) {
+            for (const t of sourceTiers) {
                 const q = Number(t.quantity);
                 if (!q || isNaN(q)) continue;
                 const sPrice = t.singleSidePrice ? parseFloat(String(t.singleSidePrice)) : NaN;

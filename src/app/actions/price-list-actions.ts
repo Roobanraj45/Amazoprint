@@ -21,6 +21,24 @@ const quantityTierSchema = z.object({
     gstPercentage: z.string().trim().default(''),
 });
 
+const sizeMatrixTierSchema = z.object({
+    quantity: z.coerce.number().int().positive(),
+    singleSidePrice: z.string().trim().default(''),
+    doubleSidePrice: z.string().trim().default(''),
+    addonPrices: z.record(z.string(), z.string()).optional().default({}),
+    packagingCost: z.string().trim().default(''),
+    workingDays: z.string().trim().default(''),
+    hsnCode: z.string().trim().default(''),
+    gstPercentage: z.string().trim().default(''),
+});
+
+const sizeMatrixSchema = z.object({
+    sizeId: z.string().trim().min(1),
+    sizeLabel: z.string().trim().min(1),
+    isActive: z.boolean().default(true),
+    quantityTiers: z.array(sizeMatrixTierSchema).default([]),
+});
+
 const priceListItemSchema = z.object({
     id: z.string().uuid().optional(),
     catalogName: z.string().max(255).nullable().optional(),
@@ -52,6 +70,8 @@ const priceListItemSchema = z.object({
     ),
     specColumns: z.array(specColumnSchema).optional(),
     quantityTiers: z.array(quantityTierSchema).optional(),
+    sizeMatrices: z.array(sizeMatrixSchema).optional().default([]),
+    statusMode: z.enum(['draft', 'submit']).optional().default('submit'),
     shippingType: z.enum(['included', 'excluded']).default('excluded').optional(),
     packagingCost: z.preprocess(
         (val) => (val === '' || val === null || val === undefined ? undefined : Number(val)),
@@ -77,6 +97,22 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
 
     const validated = priceListItemSchema.parse(data);
 
+    const primaryMatrix = (validated.sizeMatrices || []).find((m) => m.isActive) || validated.sizeMatrices?.[0];
+    const derivedQuantityTiers =
+        validated.quantityTiers && validated.quantityTiers.length > 0
+            ? validated.quantityTiers
+            : (primaryMatrix?.quantityTiers || []).map((t) => ({
+                  quantity: t.quantity,
+                  singleSidePrice: t.singleSidePrice,
+                  doubleSidePrice: t.doubleSidePrice,
+                  workingDays: t.workingDays,
+                  hsnCode: t.hsnCode,
+                  gstPercentage: t.gstPercentage,
+              }));
+
+    const nextApprovalStatus =
+        validated.statusMode === 'draft' ? ('draft' as const) : ('pending' as const);
+
     const values = {
         printPressUserId: session.sub,
         catalogName: validated.catalogName || null,
@@ -84,7 +120,7 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
         categoryName: validated.categoryName,
         subCategory: validated.subCategory || null,
         productName: validated.productName,
-        size: validated.size || null,
+        size: validated.size || primaryMatrix?.sizeLabel || null,
         gsm: validated.gsm || null,
         paperType: validated.paperType || null,
         finishType: validated.finishType || null,
@@ -95,10 +131,11 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
         qty1000: validated.qty1000 ? String(validated.qty1000) : null,
         qty5000: validated.qty5000 ? String(validated.qty5000) : null,
         specColumns: validated.specColumns || [],
-        quantityTiers: validated.quantityTiers || [],
+        quantityTiers: derivedQuantityTiers,
+        sizeMatrices: validated.sizeMatrices || [],
         shippingType: validated.shippingType || 'excluded',
         packagingCost: validated.packagingCost !== undefined && validated.packagingCost !== null ? String(validated.packagingCost) : null,
-        approvalStatus: 'pending' as const,
+        approvalStatus: nextApprovalStatus,
         currency: validated.currency,
         isGlossy: validated.isGlossy,
         isMatt: validated.isMatt,
@@ -121,7 +158,7 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
         await db.update(printPriceLists)
             .set({
                 ...values,
-                approvalStatus: 'pending',
+                approvalStatus: nextApprovalStatus,
                 adminNotes: null,
             })
             .where(eq(printPriceLists.id, validated.id));
@@ -158,6 +195,7 @@ export async function savePriceListItem(data: z.infer<typeof priceListItemSchema
     }
 
     revalidatePath('/printer/price-list');
+    revalidatePath('/admin/printer-price-lists');
     revalidatePath('/admin/price-lists');
     return { success: true };
 }
