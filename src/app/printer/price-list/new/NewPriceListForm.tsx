@@ -168,6 +168,19 @@ function extractVariablesForSubProduct(
     addVar('Spot UV Gloss', 'Spot UV Gloss (Add-on)', 'Finishing', 'Spot UV');
   }
 
+  // Multi-page printing rows when Admin configures No. of Pages / Sides > 2 (e.g. 5 Pages)
+  const configuredPages = Math.max(1, Number(subProduct?.maxPages || 1));
+  if (configuredPages > 2) {
+    for (let p = 3; p <= configuredPages; p++) {
+      addVar(
+        `Page ${p} Price`,
+        `Page ${p} Printing (Incl. GST)`,
+        'Pages',
+        `Page ${p} of ${configuredPages}`
+      );
+    }
+  }
+
   // Fallback general add-on rows if nothing is configured on subProduct yet
   if (vars.length === 0) {
     addVar('Finished Paper', 'Finished Paper (Add-on / Card)', 'Finish', 'Matte / Gloss');
@@ -305,11 +318,19 @@ export function NewPriceListForm({
   );
 
   const [sizeMatrices, setSizeMatrices] = React.useState<SizeMatrix[]>(() => {
+    const base = buildInitialMatrices(selectedSubProduct);
     if (editingItem && Array.isArray(editingItem.sizeMatrices) && editingItem.sizeMatrices.length > 0) {
-      return editingItem.sizeMatrices;
+      const savedById = new Map<string, SizeMatrix>(
+        editingItem.sizeMatrices.map((m: SizeMatrix) => [m.sizeId, m])
+      );
+      const merged = base.map((b) => savedById.get(b.sizeId) || b);
+      // Keep any previously saved custom sizes not in current base
+      editingItem.sizeMatrices.forEach((m: SizeMatrix) => {
+        if (!merged.some((x) => x.sizeId === m.sizeId)) merged.push(m);
+      });
+      return merged;
     }
     if (editingItem && Array.isArray(editingItem.quantityTiers) && editingItem.quantityTiers.length > 0) {
-      const base = buildInitialMatrices(selectedSubProduct);
       if (base[0]) {
         base[0].quantityTiers = editingItem.quantityTiers.map((t: any) => ({
           quantity: Number(t.quantity) || 100,
@@ -324,7 +345,7 @@ export function NewPriceListForm({
       }
       return base;
     }
-    return buildInitialMatrices(selectedSubProduct);
+    return base;
   });
 
   const [expandedSizeIds, setExpandedSizeIds] = React.useState<Record<string, boolean>>(() => {
@@ -335,9 +356,15 @@ export function NewPriceListForm({
     sizeMatrices[0]?.sizeId || ''
   );
 
-  const [shippingType, setShippingType] = React.useState<'included' | 'excluded'>(
-    editingItem?.shippingType === 'included' ? 'included' : 'excluded'
-  );
+  const [shippingCost, setShippingCost] = React.useState<string>(() => {
+    const saved = Array.isArray(editingItem?.specColumns)
+      ? editingItem.specColumns.find((c: any) => String(c.name).toUpperCase().includes('SHIPPING'))
+      : null;
+    if (saved?.value !== undefined && saved?.value !== null && String(saved.value).trim() !== '') {
+      return String(saved.value).replace(/[^\d.]/g, '') || '0';
+    }
+    return '0';
+  });
   const [remarks, setRemarks] = React.useState(editingItem?.remarks || '');
   const [file, setFile] = React.useState<File | null>(null);
   const [activePreviewIdx, setActivePreviewIdx] = React.useState(0);
@@ -619,10 +646,19 @@ export function NewPriceListForm({
       ? Number(primaryMatrix.quantityTiers[0].packagingCost)
       : null;
 
-    const specColumns = productVariables.map((v) => ({
-      name: v.group.toUpperCase(),
-      value: v.summary,
-    }));
+    const specColumns = [
+      ...productVariables.map((v) => ({
+        name: v.group.toUpperCase(),
+        value: v.summary,
+      })),
+      {
+        name: 'SHIPPING COST (₹)',
+        value: String(Number(shippingCost || 0)),
+      },
+    ];
+
+    const derivedShippingType: 'included' | 'excluded' =
+      Number(shippingCost || 0) > 0 ? 'excluded' : 'included';
 
     startTransition(async () => {
       try {
@@ -638,7 +674,7 @@ export function NewPriceListForm({
           quantityTiers: primaryTiers,
           sizeMatrices,
           statusMode,
-          shippingType,
+          shippingType: derivedShippingType,
           packagingCost: avgPackaging,
           remarks: remarks.trim() || null,
           isActive: true,
@@ -816,8 +852,14 @@ export function NewPriceListForm({
                     </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-2 py-1.5">
-                    <dt className="text-slate-500 shrink-0">Printing Sides</dt>
-                    <dd className="font-bold text-slate-800 text-right">Single / Double</dd>
+                    <dt className="text-slate-500 shrink-0">Pages / Sides</dt>
+                    <dd className="font-bold text-slate-800 text-right tabular-nums">
+                      {Number(selectedSubProduct?.maxPages || 1) === 1
+                        ? 'Single Side (1P)'
+                        : Number(selectedSubProduct?.maxPages || 1) === 2
+                        ? 'Front & Back (2P)'
+                        : `${selectedSubProduct?.maxPages} Pages`}
+                    </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-2 py-1.5">
                     <dt className="text-slate-500 shrink-0">Sizes Available</dt>
@@ -1309,25 +1351,18 @@ export function NewPriceListForm({
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                     <Truck className="h-4 w-4 text-purple-600" />
-                    Shipping
+                    Shipping Cost (₹)
                   </Label>
-                  <div className="flex gap-2">
-                    {(['included', 'excluded'] as const).map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setShippingType(opt)}
-                        className={cn(
-                          'flex-1 h-9 rounded-full text-xs font-bold capitalize border transition-all',
-                          shippingType === opt
-                            ? 'bg-[#091642] text-white border-[#091642]'
-                            : 'bg-white text-slate-600 border-slate-200'
-                        )}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    value={shippingCost}
+                    onChange={(e) => setShippingCost(e.target.value)}
+                    placeholder="0"
+                    className="h-9 rounded-xl bg-white text-xs tabular-nums"
+                  />
                 </div>
 
                 <div className="space-y-1.5">

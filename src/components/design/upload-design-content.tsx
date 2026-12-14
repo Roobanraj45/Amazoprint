@@ -216,14 +216,16 @@ export function UploadDesignContent() {
     let addonTotalPerUnit = 0;
     const addonBreakdown: { name: string; totalAmount: number }[] = [];
 
-    const isDoubleSided = pages === '2';
+    const pageCount = Math.max(1, parseInt(pages, 10) || 1);
+    const extraPages = Math.max(0, pageCount - 1);
+    const backSideUnitCost = Number(subProduct?.backSideCost || 0);
 
-    if (isDoubleSided && subProduct?.backSideCost) {
-        const amount = Number(subProduct.backSideCost);
-        addonTotalPerUnit += amount;
+    if (extraPages > 0 && backSideUnitCost > 0) {
+        const extraCostPerUnit = backSideUnitCost * extraPages;
+        addonTotalPerUnit += extraCostPerUnit;
         addonBreakdown.push({
-            name: 'Double Sided Printing',
-            totalAmount: amount * qty
+            name: pageCount === 2 ? 'Back Side Printing' : `Extra Pages Printing (${extraPages} extra)`,
+            totalAmount: extraCostPerUnit * qty
         });
     }
 

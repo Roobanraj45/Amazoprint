@@ -369,13 +369,15 @@ function DesignEditorInternal({
     let addonTotalPerUnit = 0;
     const addonBreakdown: { name: string; totalAmount: number }[] = [];
 
-    // Double sided check
-    if (totalPages > 1 && (subProduct as any).backSideCost) {
-        const amount = Number((subProduct as any).backSideCost);
-        addonTotalPerUnit += amount;
+    // Extra pages / Back side printing check
+    const extraPages = Math.max(0, totalPages - 1);
+    const backSideUnitCost = Number((subProduct as any).backSideCost || 0);
+    if (extraPages > 0 && backSideUnitCost > 0) {
+        const extraCostPerUnit = backSideUnitCost * extraPages;
+        addonTotalPerUnit += extraCostPerUnit;
         addonBreakdown.push({
-            name: 'Double Sided Printing',
-            totalAmount: amount * qty
+            name: totalPages === 2 ? 'Back Side Printing' : `Extra Pages Printing (${extraPages} extra)`,
+            totalAmount: extraCostPerUnit * qty
         });
     }
 
@@ -2625,9 +2627,9 @@ function DesignEditorInternal({
                 setEditingId={setEditingTextId}
                 pathEditingElement={pathEditingElementId ? findElementRecursive(currentElements, pathEditingElementId) ?? null : null}
               />
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center gap-2">
-                {totalPages > 1 && (
-                  <div className="flex items-center gap-1 rounded-xl bg-card/95 backdrop-blur-md p-1 shadow-lg border border-border/60">
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center gap-2 max-w-[92vw]">
+                {totalPages >= 1 && (
+                  <div className="flex items-center gap-1 rounded-xl bg-card/95 backdrop-blur-md p-1 shadow-lg border border-border/60 overflow-x-auto max-w-[65vw]">
                     {Array.from({ length: totalPages }).map((_, idx) => (
                       <Button
                         key={idx}
@@ -2635,13 +2637,13 @@ function DesignEditorInternal({
                         size="sm"
                         onClick={() => setCurrentPage(idx)}
                         className={cn(
-                          "h-8 px-3 text-xs font-bold rounded-lg transition-all",
+                          "h-8 px-3 text-xs font-bold rounded-lg transition-all shrink-0",
                           currentPage === idx 
                             ? "bg-primary text-primary-foreground shadow-xs" 
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >
-                        {totalPages === 2 ? (idx === 0 ? 'Front Side' : 'Back Side') : `Page ${idx + 1}`}
+                        {totalPages === 2 ? `Page ${idx + 1} (${idx === 0 ? 'Front' : 'Back'})` : `Page ${idx + 1}`}
                       </Button>
                     ))}
                   </div>
