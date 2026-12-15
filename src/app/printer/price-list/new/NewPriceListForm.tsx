@@ -213,35 +213,31 @@ function buildMatrixForSize(
   };
 }
 
-function calcColumnTotal(tier: SizeMatrixTier, configuredPages = 1): number {
-  const firstPage = parseFloat(tier.singleSidePrice || '0') || 0;
-  const backOrExtraPerPage = parseFloat(tier.doubleSidePrice || '0') || 0;
+function toDecimalNum(v?: string | number | null): number {
+  const n = Number.parseFloat(String(v ?? '').trim());
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
 
-  let explicitExtraPagesSum = 0;
-  let hasExplicitExtraPages = false;
-  let otherAddonsSum = 0;
+function sanitizeDecimalInput(raw: string): string {
+  // Allow digits and at most one decimal point so typing "1.", ".5", "12.34" works smoothly
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  if (parts.length <= 1) return cleaned;
+  return `${parts[0]}.${parts.slice(1).join('')}`;
+}
 
-  for (const [key, val] of Object.entries(tier.addonPrices || {})) {
-    const num = parseFloat(val || '0') || 0;
-    if (/^Page\s+\d+\s+Price$/i.test(key)) {
-      if (val && val.trim() !== '') hasExplicitExtraPages = true;
-      explicitExtraPagesSum += num;
-    } else {
-      otherAddonsSum += num;
-    }
+function calcColumnTotal(tier: SizeMatrixTier): number {
+  const firstPage = toDecimalNum(tier.singleSidePrice);
+  const secondPage = toDecimalNum(tier.doubleSidePrice);
+
+  let addonsSum = 0;
+  for (const val of Object.values(tier.addonPrices || {})) {
+    addonsSum += toDecimalNum(val);
   }
 
-  let pagesCost = firstPage + backOrExtraPerPage;
-  if (hasExplicitExtraPages) {
-    pagesCost = firstPage + backOrExtraPerPage + explicitExtraPagesSum;
-  } else if (configuredPages > 2 && backOrExtraPerPage > 0) {
-    // When product has > 2 pages (e.g. 5 pages) and individual Page 3..N are blank,
-    // backOrExtraPerPage acts as per-extra-page cost across (configuredPages - 1) pages
-    pagesCost = firstPage + backOrExtraPerPage * (configuredPages - 1);
-  }
-
-  const pkg = parseFloat(tier.packagingCost || '0') || 0;
-  return pagesCost + otherAddonsSum + pkg;
+  const pkg = toDecimalNum(tier.packagingCost);
+  const total = firstPage + secondPage + addonsSum + pkg;
+  return Math.round((total + Number.EPSILON) * 100) / 100;
 }
 
 export function NewPriceListForm({
@@ -453,6 +449,18 @@ export function NewPriceListForm({
     field: keyof SizeMatrixTier,
     value: string
   ) => {
+    const decimalFields: Array<keyof SizeMatrixTier> = [
+      'singleSidePrice',
+      'doubleSidePrice',
+      'packagingCost',
+    ];
+    const nextVal =
+      field === 'quantity'
+        ? Math.max(1, Number(value) || 0)
+        : decimalFields.includes(field)
+        ? sanitizeDecimalInput(value)
+        : value;
+
     setSizeMatrices((prev) =>
       prev.map((m) => {
         if (m.sizeId !== sizeId) return m;
@@ -462,7 +470,7 @@ export function NewPriceListForm({
             idx === tierIdx
               ? {
                   ...t,
-                  [field]: field === 'quantity' ? Math.max(1, Number(value) || 0) : value,
+                  [field]: nextVal,
                 }
               : t
           ),
@@ -477,6 +485,7 @@ export function NewPriceListForm({
     addonKey: string,
     value: string
   ) => {
+    const sanitized = sanitizeDecimalInput(value);
     setSizeMatrices((prev) =>
       prev.map((m) => {
         if (m.sizeId !== sizeId) return m;
@@ -488,7 +497,7 @@ export function NewPriceListForm({
                   ...t,
                   addonPrices: {
                     ...(t.addonPrices || {}),
-                    [addonKey]: value,
+                    [addonKey]: sanitized,
                   },
                 }
               : t
@@ -1138,16 +1147,14 @@ export function NewPriceListForm({
                                   ))}
                                 </tr>
 
-                                {/* Backside / Per Extra Page */}
+                                {/* 2nd Page / Backside */}
                                 <tr>
                                   <td className="p-2.5 font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 border-r border-slate-100 shadow-[4px_0_12px_-6px_rgba(15,23,42,0.08)]">
                                     <div>
-                                      <span>Backside / Per Extra Page (Incl. GST)</span>
-                                      {Number(selectedSubProduct?.maxPages || 1) > 2 && (
-                                        <span className="block text-[9px] font-medium text-indigo-600">
-                                          Per-page rate for extra pages (or fill Page 3–{selectedSubProduct?.maxPages} below)
-                                        </span>
-                                      )}
+                                      <span>2nd Page / Backside (Incl. GST)</span>
+                                      <span className="block text-[9px] font-medium text-slate-500">
+                                        2nd page printing cost only
+                                      </span>
                                     </div>
                                   </td>
                                   {matrix.quantityTiers.map((tier, tIdx) => (
@@ -1359,7 +1366,7 @@ export function NewPriceListForm({
                                       key={tIdx}
                                       className="p-2.5 text-center font-black text-emerald-800 text-xs tabular-nums"
                                     >
-                                      ₹{calcColumnTotal(tier, Number(selectedSubProduct?.maxPages || 1)).toFixed(2)}
+                                      ₹{calcColumnTotal(tier).toFixed(2)}
                                     </td>
                                   ))}
                                 </tr>

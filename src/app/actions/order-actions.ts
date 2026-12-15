@@ -1201,12 +1201,29 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
             (withinQtyTiers.length > 0 ? withinQtyTiers[withinQtyTiers.length - 1] : tiers[0]);
 
         const firstPageUnit = chosenTier.singleSidePrice ?? 0;
-        const backOrExtraUnit = chosenTier.doubleSidePrice ?? 0;
-        const unitPrimaryPrice = prefersDoubleSide
-            ? firstPageUnit > 0 && backOrExtraUnit > 0
-                ? firstPageUnit + backOrExtraUnit * Math.max(1, orderPages - 1)
-                : backOrExtraUnit || firstPageUnit
-            : firstPageUnit || backOrExtraUnit;
+        const secondPageUnit = chosenTier.doubleSidePrice ?? 0;
+
+        // 2nd page (doubleSidePrice) applies ONLY to page 2; any pages 3..orderPages come from addonPrices
+        let extraPagesUnit = 0;
+        if (orderPages > 2 && chosenMatrix && Array.isArray(chosenMatrix.quantityTiers)) {
+            const matchedTierRow = chosenMatrix.quantityTiers.find(
+                (t: any) => Number(t.quantity) === chosenTier.quantity
+            );
+            const addonPrices = matchedTierRow?.addonPrices || {};
+            for (let p = 3; p <= orderPages; p++) {
+                const pVal = parseFloat(String(addonPrices[`Page ${p} Price`] || '0'));
+                if (Number.isFinite(pVal) && pVal > 0) {
+                    extraPagesUnit += pVal;
+                }
+            }
+        }
+
+        const unitPrimaryPrice =
+            orderPages >= 2
+                ? (firstPageUnit > 0 && secondPageUnit > 0
+                      ? firstPageUnit + secondPageUnit
+                      : secondPageUnit || firstPageUnit) + extraPagesUnit
+                : firstPageUnit || secondPageUnit;
 
         if (unitPrimaryPrice <= 0) continue;
 
