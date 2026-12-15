@@ -368,16 +368,14 @@ export function AdminPriceListsClient({
                       )
                     );
                     const calcTotal = (t: SizeMatrixTier) => {
-                      const base =
-                        parseFloat(t.singleSidePrice || '0') ||
-                        parseFloat(t.doubleSidePrice || '0') ||
-                        0;
+                      const firstPage = parseFloat(t.singleSidePrice || '0') || 0;
+                      const backSide = parseFloat(t.doubleSidePrice || '0') || 0;
                       const addons = Object.values(t.addonPrices || {}).reduce(
                         (s, v) => s + (parseFloat(v || '0') || 0),
                         0
                       );
                       const pkg = parseFloat(t.packagingCost || '0') || 0;
-                      return (base + addons + pkg).toFixed(2);
+                      return (firstPage + backSide + addons + pkg).toFixed(2);
                     };
 
                     return (

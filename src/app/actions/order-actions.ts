@@ -1073,12 +1073,17 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
     const customObj = typeof order.customisation === 'object' && order.customisation !== null
         ? (order.customisation as any)
         : {};
-    const prefersDoubleSide =
-        Number(customObj.pages) === 2 ||
-        customStr.includes('double') ||
-        customStr.includes('both') ||
-        customStr.includes('front & back') ||
-        customStr.includes('front and back');
+    const orderPages = Math.max(
+        1,
+        Number(customObj.pages) ||
+            (customStr.includes('double') ||
+            customStr.includes('both') ||
+            customStr.includes('front & back') ||
+            customStr.includes('front and back')
+                ? 2
+                : 1)
+    );
+    const prefersDoubleSide = orderPages >= 2;
 
     const rows = await db.query.printPriceLists.findMany({
         where: eq(printPriceLists.isActive, true),
@@ -1195,9 +1200,13 @@ export async function getPrinterQuotationsForOrder(orderId: number): Promise<Pri
             exactTier ||
             (withinQtyTiers.length > 0 ? withinQtyTiers[withinQtyTiers.length - 1] : tiers[0]);
 
+        const firstPageUnit = chosenTier.singleSidePrice ?? 0;
+        const backOrExtraUnit = chosenTier.doubleSidePrice ?? 0;
         const unitPrimaryPrice = prefersDoubleSide
-            ? (chosenTier.doubleSidePrice ?? chosenTier.singleSidePrice ?? 0)
-            : (chosenTier.singleSidePrice ?? chosenTier.doubleSidePrice ?? 0);
+            ? firstPageUnit > 0 && backOrExtraUnit > 0
+                ? firstPageUnit + backOrExtraUnit * Math.max(1, orderPages - 1)
+                : backOrExtraUnit || firstPageUnit
+            : firstPageUnit || backOrExtraUnit;
 
         if (unitPrimaryPrice <= 0) continue;
 

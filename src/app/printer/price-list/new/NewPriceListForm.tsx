@@ -213,17 +213,35 @@ function buildMatrixForSize(
   };
 }
 
-function calcColumnTotal(tier: SizeMatrixTier): number {
-  const base =
-    parseFloat(tier.singleSidePrice || '0') ||
-    parseFloat(tier.doubleSidePrice || '0') ||
-    0;
-  const addonsSum = Object.values(tier.addonPrices || {}).reduce(
-    (sum, v) => sum + (parseFloat(v || '0') || 0),
-    0
-  );
+function calcColumnTotal(tier: SizeMatrixTier, configuredPages = 1): number {
+  const firstPage = parseFloat(tier.singleSidePrice || '0') || 0;
+  const backOrExtraPerPage = parseFloat(tier.doubleSidePrice || '0') || 0;
+
+  let explicitExtraPagesSum = 0;
+  let hasExplicitExtraPages = false;
+  let otherAddonsSum = 0;
+
+  for (const [key, val] of Object.entries(tier.addonPrices || {})) {
+    const num = parseFloat(val || '0') || 0;
+    if (/^Page\s+\d+\s+Price$/i.test(key)) {
+      if (val && val.trim() !== '') hasExplicitExtraPages = true;
+      explicitExtraPagesSum += num;
+    } else {
+      otherAddonsSum += num;
+    }
+  }
+
+  let pagesCost = firstPage + backOrExtraPerPage;
+  if (hasExplicitExtraPages) {
+    pagesCost = firstPage + backOrExtraPerPage + explicitExtraPagesSum;
+  } else if (configuredPages > 2 && backOrExtraPerPage > 0) {
+    // When product has > 2 pages (e.g. 5 pages) and individual Page 3..N are blank,
+    // backOrExtraPerPage acts as per-extra-page cost across (configuredPages - 1) pages
+    pagesCost = firstPage + backOrExtraPerPage * (configuredPages - 1);
+  }
+
   const pkg = parseFloat(tier.packagingCost || '0') || 0;
-  return base + addonsSum + pkg;
+  return pagesCost + otherAddonsSum + pkg;
 }
 
 export function NewPriceListForm({
@@ -1095,14 +1113,15 @@ export function NewPriceListForm({
                               </thead>
 
                               <tbody className="divide-y divide-slate-100">
-                                {/* Single Side */}
+                                {/* 1st Page / Front Side */}
                                 <tr>
-                                  <td className="p-2.5 font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 border-r border-slate-100">
-                                    Single Side Price (Incl. GST)
+                                  <td className="p-2.5 font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 border-r border-slate-100 shadow-[4px_0_12px_-6px_rgba(15,23,42,0.08)]">
+                                    1st Page / Front Side (Incl. GST)
                                   </td>
                                   {matrix.quantityTiers.map((tier, tIdx) => (
                                     <td key={tIdx} className="p-1.5">
                                       <Input
+                                        inputMode="decimal"
                                         value={tier.singleSidePrice}
                                         onChange={(e) =>
                                           updateCell(
@@ -1113,20 +1132,28 @@ export function NewPriceListForm({
                                           )
                                         }
                                         placeholder="0.00"
-                                        className="h-8 text-center text-xs rounded-lg"
+                                        className="h-8 text-center text-xs rounded-lg tabular-nums"
                                       />
                                     </td>
                                   ))}
                                 </tr>
 
-                                {/* Double Side */}
+                                {/* Backside / Per Extra Page */}
                                 <tr>
-                                  <td className="p-2.5 font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 border-r border-slate-100">
-                                    Double Side Price (Incl. GST)
+                                  <td className="p-2.5 font-bold text-slate-800 bg-slate-50 sticky left-0 z-10 border-r border-slate-100 shadow-[4px_0_12px_-6px_rgba(15,23,42,0.08)]">
+                                    <div>
+                                      <span>Backside / Per Extra Page (Incl. GST)</span>
+                                      {Number(selectedSubProduct?.maxPages || 1) > 2 && (
+                                        <span className="block text-[9px] font-medium text-indigo-600">
+                                          Per-page rate for extra pages (or fill Page 3–{selectedSubProduct?.maxPages} below)
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                   {matrix.quantityTiers.map((tier, tIdx) => (
                                     <td key={tIdx} className="p-1.5">
                                       <Input
+                                        inputMode="decimal"
                                         value={tier.doubleSidePrice}
                                         onChange={(e) =>
                                           updateCell(
@@ -1137,7 +1164,7 @@ export function NewPriceListForm({
                                           )
                                         }
                                         placeholder="0.00"
-                                        className="h-8 text-center text-xs rounded-lg"
+                                        className="h-8 text-center text-xs rounded-lg tabular-nums"
                                       />
                                     </td>
                                   ))}
@@ -1332,7 +1359,7 @@ export function NewPriceListForm({
                                       key={tIdx}
                                       className="p-2.5 text-center font-black text-emerald-800 text-xs tabular-nums"
                                     >
-                                      ₹{calcColumnTotal(tier).toFixed(2)}
+                                      ₹{calcColumnTotal(tier, Number(selectedSubProduct?.maxPages || 1)).toFixed(2)}
                                     </td>
                                   ))}
                                 </tr>
