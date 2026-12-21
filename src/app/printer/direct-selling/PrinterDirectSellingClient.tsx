@@ -5,6 +5,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Image from 'next/image';
+import Link from 'next/link';
 import { 
   getPrinterDirectSellingProducts, 
   createPrinterDirectSellingProduct, 
@@ -976,6 +977,13 @@ export function PrinterDirectSellingClient({ initialProducts }: { initialProduct
             Needs Revision
           </Badge>
         );
+      case 'draft':
+        return (
+          <Badge className="bg-slate-500/15 text-slate-700 dark:text-slate-300 border border-slate-500/30 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold flex items-center gap-1 shadow-sm whitespace-nowrap">
+            <FileText size={12} className="text-slate-500" />
+            Draft
+          </Badge>
+        );
       default:
         return (
           <Badge className="bg-amber-500/15 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold flex items-center gap-1 shadow-sm whitespace-nowrap">
@@ -1005,11 +1013,16 @@ export function PrinterDirectSellingClient({ initialProducts }: { initialProduct
               List physical products, accessories, and print merchandise directly on AmazoPrint. Products undergo a quick quality check by our team before going live.
             </p>
           </div>
-          <div className="flex items-center gap-3 w-full sm:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">
+            <Button asChild size="lg" className="h-11 sm:h-12 rounded-2xl font-extrabold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-xl shadow-indigo-500/25 px-5 sm:px-6 transition-all hover:scale-[1.02] w-full sm:w-auto">
+              <Link href="/printer/direct-selling/new">
+                <Layers className="mr-2 h-5 w-5" /> New Matrix Product
+              </Link>
+            </Button>
             <Dialog open={isFormOpen} onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingProduct(null); }}>
               <DialogTrigger asChild>
-                <Button size="lg" className="h-11 sm:h-12 rounded-2xl font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xl shadow-indigo-500/20 px-5 sm:px-6 transition-all hover:scale-[1.02] w-full sm:w-auto">
-                  <PlusCircle className="mr-2 h-5 w-5" /> Add Direct Product
+                <Button size="lg" variant="outline" className="h-11 sm:h-12 rounded-2xl font-extrabold bg-white/10 hover:bg-white/20 text-white border-white/20 px-5 sm:px-6 transition-all w-full sm:w-auto">
+                  <PlusCircle className="mr-2 h-5 w-5" /> Quick Add
                 </Button>
               </DialogTrigger>
               <PrinterProductForm onSubmit={handleFormSubmit} product={editingProduct} onClose={() => setFormOpen(false)} />
@@ -1217,15 +1230,24 @@ export function PrinterDirectSellingClient({ initialProducts }: { initialProduct
                 </div>
 
                 <CardFooter className="p-3 bg-slate-50/50 dark:bg-slate-950/50 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-1.5 flex-shrink-0 mt-auto">
-                  <Button 
-                    variant="ghost" 
-                    size="sm" 
-                    className="h-8 px-2.5 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-slate-800 dark:hover:text-indigo-400 text-xs font-bold transition-colors" 
-                    onClick={() => { setEditingProduct(product); setFormOpen(true); }}
-                  >
-                      <Edit className="h-3.5 w-3.5 mr-1" /> 
-                      {product.approvalStatus === 'rejected' ? 'Fix & Resubmit' : 'Edit'}
-                  </Button>
+                  {Array.isArray((product as any).priceMatrix) && (product as any).priceMatrix.length > 0 ? (
+                    <Button asChild variant="ghost" size="sm" className="h-8 px-2.5 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 text-xs font-bold transition-colors">
+                      <Link href={`/printer/direct-selling/new?edit=${product.id}`}>
+                        <Edit className="h-3.5 w-3.5 mr-1" />
+                        {product.approvalStatus === 'rejected' ? 'Fix & Resubmit' : 'Edit Matrix'}
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button 
+                      variant="ghost" 
+                      size="sm" 
+                      className="h-8 px-2.5 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-slate-800 dark:hover:text-indigo-400 text-xs font-bold transition-colors" 
+                      onClick={() => { setEditingProduct(product); setFormOpen(true); }}
+                    >
+                        <Edit className="h-3.5 w-3.5 mr-1" /> 
+                        {product.approvalStatus === 'rejected' ? 'Fix & Resubmit' : 'Edit'}
+                    </Button>
+                  )}
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                         <Button variant="ghost" size="sm" className="h-8 px-2.5 rounded-xl hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400 text-destructive text-xs font-bold transition-colors">

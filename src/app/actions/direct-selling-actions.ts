@@ -507,16 +507,59 @@ export async function deleteFreelancerDirectSellingProduct(id: number) {
     revalidatePath('/');
 }
 
-// Admin: Approve a pending product
-export async function approveDirectSellingProduct(id: number) {
+// Admin: Approve a pending product (with optional platform selling price / markup & auto-load control)
+export async function approveDirectSellingProduct(
+    id: number,
+    options?: {
+        sellingPrice?: number;
+        markupPercent?: number;
+        allowVendorAutoLoad?: boolean;
+        note?: string;
+    }
+) {
     const session = await verifyAdmin();
+    const existing = await db.query.directSellingProducts.findFirst({
+        where: eq(directSellingProducts.id, id),
+    });
+    if (!existing) {
+        throw new Error('Product not found');
+    }
+
+    const vendorCost = parseFloat(String(existing.costPrice || existing.basePrice || existing.sellingPrice || '0')) || 0;
+    let nextSellingPrice = parseFloat(String(existing.sellingPrice || '0')) || vendorCost;
+
+    if (options?.sellingPrice !== undefined && Number.isFinite(options.sellingPrice) && options.sellingPrice >= 0) {
+        nextSellingPrice = options.sellingPrice;
+    } else if (options?.markupPercent !== undefined && Number.isFinite(options.markupPercent) && options.markupPercent >= 0) {
+        nextSellingPrice = vendorCost * (1 + options.markupPercent / 100);
+    }
+
+    nextSellingPrice = Math.round((nextSellingPrice + Number.EPSILON) * 100) / 100;
+
+    const prevHistory = Array.isArray((existing as any).approvalHistory)
+        ? (existing as any).approvalHistory
+        : [];
+    const currentVersion = Number((existing as any).version || 1);
+
     const result = await db.update(directSellingProducts)
         .set({
+            sellingPrice: nextSellingPrice.toFixed(2),
+            allowVendorAutoLoad: options?.allowVendorAutoLoad ?? (existing as any).allowVendorAutoLoad ?? true,
             approvalStatus: 'approved',
             approvedAt: new Date(),
             approvedBy: session.sub,
             rejectionReason: null,
             isActive: true,
+            approvalHistory: [
+                ...prevHistory,
+                {
+                    version: currentVersion,
+                    status: 'approved',
+                    actor: session.role || 'admin',
+                    note: options?.note?.trim() || `Approved at ₹${nextSellingPrice.toFixed(2)}`,
+                    at: new Date().toISOString(),
+                },
+            ],
             updatedAt: new Date(),
         })
         .where(eq(directSellingProducts.id, id))
@@ -531,16 +574,34 @@ export async function approveDirectSellingProduct(id: number) {
 
 // Admin: Reject a direct product with reason
 export async function rejectDirectSellingProduct(id: number, reason: string) {
-    await verifyAdmin();
+    const session = await verifyAdmin();
     if (!reason || !reason.trim()) {
         throw new Error('Please provide a reason for rejecting this product.');
     }
+
+    const existing = await db.query.directSellingProducts.findFirst({
+        where: eq(directSellingProducts.id, id),
+    });
+    const prevHistory = Array.isArray((existing as any)?.approvalHistory)
+        ? (existing as any).approvalHistory
+        : [];
+    const currentVersion = Number((existing as any)?.version || 1);
 
     const result = await db.update(directSellingProducts)
         .set({
             approvalStatus: 'rejected',
             rejectionReason: reason.trim(),
             isActive: false,
+            approvalHistory: [
+                ...prevHistory,
+                {
+                    version: currentVersion,
+                    status: 'rejected',
+                    actor: session.role || 'admin',
+                    note: reason.trim(),
+                    at: new Date().toISOString(),
+                },
+            ],
             updatedAt: new Date(),
         })
         .where(eq(directSellingProducts.id, id))
@@ -551,6 +612,247 @@ export async function rejectDirectSellingProduct(id: number, reason: string) {
     revalidatePath('/products');
     revalidatePath('/');
     return { success: true, product: result[0] };
+}
+
+// Printer: Get approved live products available for Auto-Load
+export async function getApprovedDirectSellingTemplates() {
+    await verifyPrinter();
+    return await db.query.directSellingProducts.findMany({
+        where: and(
+            eq(directSellingProducts.approvalStatus, 'approved'),
+            eq(directSellingProducts.allowVendorAutoLoad, true)
+        ),
+        orderBy: [desc(directSellingProducts.updatedAt)],
+    });
+}
+
+// Printer: Get single direct selling product owned by current printer (for edit wizard)
+export async function getPrinterDirectSellingProductById(id: number) {
+    const session = await verifyPrinter();
+    return await db.query.directSellingProducts.findFirst({
+        where: and(
+            eq(directSellingProducts.id, id),
+            eq(directSellingProducts.printerId, session.sub)
+        ),
+    });
+}
+
+const matrixGroupSchema = z.object({
+    id: z.string(),
+    name: z.string().trim().min(1),
+    options: z.array(z.string().trim().min(1)).default([]),
+});
+
+const matrixRowSchema = z.object({
+    rowId: z.string(),
+    groupName: z.string().trim().default(''),
+    attributes: z.record(z.string(), z.string()).default({}),
+    basePrice: z.string().trim().default('0'),
+    moq: z.string().trim().default('1'),
+    packagingCost: z.string().trim().default('0'),
+    gstPercentage: z.string().trim().default('12%'),
+    hsnCode: z.string().trim().default(''),
+    dispatchDuration: z.string().trim().default('3 Days'),
+    finalPrice: z.string().trim().default('0'),
+    stock: z.string().trim().default('0'),
+    isActive: z.boolean().default(true),
+});
+
+const matrixProductInputSchema = z.object({
+    id: z.number().int().positive().optional(),
+    parentProductId: z.number().int().positive().nullable().optional(),
+    category: z.string().trim().min(1, 'Category is required'),
+    productType: z.string().trim().default(''),
+    name: z.string().trim().min(1, 'Product title is required'),
+    description: z.string().optional().default(''),
+    imageUrls: z.array(z.string()).optional().default([]),
+    isPrintable: z.boolean().optional().default(false),
+    photoAllowed: z.boolean().optional().default(false),
+    maxPhotos: z.coerce.number().int().min(0).max(20).optional().default(1),
+    textAllowed: z.boolean().optional().default(false),
+    maxTextLength: z.coerce.number().int().min(0).max(500).optional().default(50),
+    printType: z.string().trim().optional().default(''),
+    printArea: z.string().trim().optional().default(''),
+    allowedFileFormats: z.string().trim().optional().default('JPG, PNG, PDF'),
+    customizationNotes: z.string().trim().optional().default(''),
+    variableGroups: z.array(matrixGroupSchema).optional().default([]),
+    attributes: z.array(z.any()).optional().default([]),
+    priceMatrix: z.array(matrixRowSchema).min(1, 'At least one matrix row is required'),
+    statusMode: z.enum(['draft', 'submit']).default('submit'),
+});
+
+// Printer: Save or Submit a Direct Selling Product Matrix (Draft / Pending Approval / Re-approval on edit)
+export async function savePrinterDirectSellingMatrix(
+    input: z.infer<typeof matrixProductInputSchema>
+) {
+    const session = await verifyPrinter();
+    const validated = matrixProductInputSchema.parse(input);
+
+    const toNum = (v?: string) => {
+        const n = Number.parseFloat(String(v ?? '').trim());
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+    };
+
+    const normalizedMatrix = validated.priceMatrix.map((row) => {
+        const base = toNum(row.basePrice);
+        const pkg = toNum(row.packagingCost);
+        const final = Math.round((base + pkg + Number.EPSILON) * 100) / 100;
+        return {
+            ...row,
+            finalPrice: final.toFixed(2),
+        };
+    });
+
+    const activeRows = normalizedMatrix.filter((r) => r.isActive);
+    const sampleRows = activeRows.length > 0 ? activeRows : normalizedMatrix;
+    const minBase = sampleRows.reduce((m, r) => Math.min(m, toNum(r.basePrice)), Infinity);
+    const minFinal = sampleRows.reduce((m, r) => Math.min(m, toNum(r.finalPrice)), Infinity);
+    const totalStock = sampleRows.reduce((s, r) => s + Math.floor(toNum(r.stock)), 0);
+    const firstHsn = sampleRows.find((r) => r.hsnCode)?.hsnCode || null;
+    const firstDispatch = sampleRows.find((r) => r.dispatchDuration)?.dispatchDuration || '3 Days';
+
+    const nextStatus: 'draft' | 'pending' =
+        validated.statusMode === 'draft' ? 'draft' : 'pending';
+
+    const baseSlug = validated.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 100) || 'direct-product';
+
+    if (validated.id) {
+        const existing = await db.query.directSellingProducts.findFirst({
+            where: and(
+                eq(directSellingProducts.id, validated.id),
+                eq(directSellingProducts.printerId, session.sub)
+            ),
+        });
+        if (!existing) {
+            throw new Error('Product not found or unauthorized');
+        }
+
+        const prevHistory = Array.isArray((existing as any).approvalHistory)
+            ? (existing as any).approvalHistory
+            : [];
+        const nextVersion =
+            existing.approvalStatus === 'approved'
+                ? Number((existing as any).version || 1) + 1
+                : Number((existing as any).version || 1);
+
+        const [updated] = await db
+            .update(directSellingProducts)
+            .set({
+                category: validated.category,
+                name: validated.name,
+                description: validated.description || null,
+                imageUrls: validated.imageUrls,
+                basePrice: (minBase === Infinity ? 0 : minBase).toFixed(2),
+                costPrice: (minFinal === Infinity ? 0 : minFinal).toFixed(2),
+                sellingPrice: (minFinal === Infinity ? 0 : minFinal).toFixed(2),
+                stockQuantity: totalStock,
+                hsnCode: firstHsn,
+                variableGroups: validated.variableGroups,
+                attributes: validated.attributes,
+                priceMatrix: normalizedMatrix,
+                textAllowed: validated.textAllowed,
+                specifications: {
+                    ...(existing.specifications || {}),
+                    productType: validated.productType || validated.category,
+                    leadTime: firstDispatch,
+                    isPrintable: validated.isPrintable,
+                    photoAllowed: validated.photoAllowed,
+                    maxPhotos: validated.maxPhotos,
+                    maxTextLength: validated.maxTextLength,
+                    printType: validated.printType || undefined,
+                    printArea: validated.printArea || undefined,
+                    allowedFileFormats: validated.allowedFileFormats || undefined,
+                    customizationNotes: validated.customizationNotes || undefined,
+                },
+                approvalStatus: nextStatus,
+                rejectionReason: null,
+                isActive: false,
+                version: nextVersion,
+                approvalHistory: [
+                    ...prevHistory,
+                    {
+                        version: nextVersion,
+                        status: nextStatus,
+                        actor: 'printer',
+                        note:
+                            nextStatus === 'draft'
+                                ? 'Saved as draft'
+                                : 'Updated & submitted for admin approval',
+                        at: new Date().toISOString(),
+                    },
+                ],
+                updatedAt: new Date(),
+            })
+            .where(eq(directSellingProducts.id, validated.id))
+            .returning();
+
+        revalidatePath('/printer/direct-selling');
+        revalidatePath('/admin/direct-selling');
+        revalidatePath('/products');
+        return { success: true, product: updated };
+    }
+
+    const uniqueSlug = `${baseSlug}-${session.sub.slice(0, 6)}-${Date.now().toString(36)}`;
+    const [created] = await db
+        .insert(directSellingProducts)
+        .values({
+            name: validated.name,
+            slug: uniqueSlug,
+            category: validated.category,
+            description: validated.description || null,
+            imageUrls: validated.imageUrls,
+            basePrice: (minBase === Infinity ? 0 : minBase).toFixed(2),
+            costPrice: (minFinal === Infinity ? 0 : minFinal).toFixed(2),
+            sellingPrice: (minFinal === Infinity ? 0 : minFinal).toFixed(2),
+            stockQuantity: totalStock,
+            hsnCode: firstHsn,
+            variableGroups: validated.variableGroups,
+            attributes: validated.attributes,
+            priceMatrix: normalizedMatrix,
+            textAllowed: validated.textAllowed,
+            specifications: {
+                productType: validated.productType || validated.category,
+                leadTime: firstDispatch,
+                isPrintable: validated.isPrintable,
+                photoAllowed: validated.photoAllowed,
+                maxPhotos: validated.maxPhotos,
+                maxTextLength: validated.maxTextLength,
+                printType: validated.printType || undefined,
+                printArea: validated.printArea || undefined,
+                allowedFileFormats: validated.allowedFileFormats || undefined,
+                customizationNotes: validated.customizationNotes || undefined,
+            },
+            addedBy: 'printer',
+            printerId: session.sub,
+            parentProductId: validated.parentProductId || null,
+            allowVendorAutoLoad: true,
+            isActive: false,
+            approvalStatus: nextStatus,
+            version: 1,
+            approvalHistory: [
+                {
+                    version: 1,
+                    status: nextStatus,
+                    actor: 'printer',
+                    note:
+                        nextStatus === 'draft'
+                            ? 'Created draft'
+                            : validated.parentProductId
+                            ? `Submitted from Live template #${validated.parentProductId}`
+                            : 'Submitted for admin approval',
+                    at: new Date().toISOString(),
+                },
+            ],
+        })
+        .returning();
+
+    revalidatePath('/printer/direct-selling');
+    revalidatePath('/admin/direct-selling');
+    return { success: true, product: created };
 }
 
 // Public catalog: Only show approved & active products

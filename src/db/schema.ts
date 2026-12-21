@@ -827,7 +827,36 @@ export const directSellingProducts = pgTable('direct_selling_products', {
   addedBy: varchar('added_by', { length: 20, enum: ['admin', 'printer', 'freelancer'] }).default('admin'),
   printerId: uuid('printer_id').references(() => printPressUsers.id, { onDelete: 'set null' }),
   freelancerId: uuid('freelancer_id').references(() => users.id, { onDelete: 'set null' }),
-  approvalStatus: varchar('approval_status', { length: 20, enum: ['pending', 'approved', 'rejected'] }).default('approved'),
+  parentProductId: integer('parent_product_id'),
+  allowVendorAutoLoad: boolean('allow_vendor_auto_load').default(true).notNull(),
+  variableGroups: jsonb('variable_groups').$type<Array<{
+    id: string;
+    name: string;
+    options: string[];
+  }>>().default([]),
+  priceMatrix: jsonb('price_matrix').$type<Array<{
+    rowId: string;
+    groupName: string;
+    attributes: Record<string, string>;
+    basePrice: string;
+    moq: string;
+    packagingCost: string;
+    gstPercentage: string;
+    hsnCode: string;
+    dispatchDuration: string;
+    finalPrice: string;
+    stock: string;
+    isActive: boolean;
+  }>>().default([]),
+  version: integer('version').default(1).notNull(),
+  approvalHistory: jsonb('approval_history').$type<Array<{
+    version: number;
+    status: string;
+    actor: string;
+    note?: string;
+    at: string;
+  }>>().default([]),
+  approvalStatus: varchar('approval_status', { length: 20, enum: ['draft', 'pending', 'approved', 'rejected'] }).default('approved'),
   rejectionReason: text('rejection_reason'),
   approvedAt: timestamp('approved_at'),
   approvedBy: uuid('approved_by').references(() => admins.id, { onDelete: 'set null' }),

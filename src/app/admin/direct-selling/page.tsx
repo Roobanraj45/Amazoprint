@@ -893,6 +893,14 @@ export default function DirectSellingPage() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
 
+  // Matrix Review & Approval Dialog State
+  const [reviewingProduct, setReviewingProduct] = useState<Product | null>(null);
+  const [approvalMarkup, setApprovalMarkup] = useState('');
+  const [approvalSellingPrice, setApprovalSellingPrice] = useState('');
+  const [approvalAutoLoad, setApprovalAutoLoad] = useState(true);
+  const [approvalNote, setApprovalNote] = useState('');
+  const [isApproving, setIsApproving] = useState(false);
+
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -965,7 +973,19 @@ export default function DirectSellingPage() {
     }
   };
 
-  const handleApprove = async (id: number) => {
+  const openReviewModal = (product: Product) => {
+    setReviewingProduct(product);
+    setApprovalMarkup('');
+    setApprovalSellingPrice(String(product.sellingPrice || product.costPrice || product.basePrice || '0'));
+    setApprovalAutoLoad((product as any).allowVendorAutoLoad ?? true);
+    setApprovalNote('');
+  };
+
+  const handleApprove = async (id: number, product?: Product) => {
+    if (product && Array.isArray((product as any).priceMatrix) && (product as any).priceMatrix.length > 0) {
+      openReviewModal(product);
+      return;
+    }
     try {
       await approveDirectSellingProduct(id);
       toast({ 
@@ -975,6 +995,31 @@ export default function DirectSellingPage() {
       await loadData();
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Approval Failed', description: error.message });
+    }
+  };
+
+  const handleConfirmReviewApprove = async () => {
+    if (!reviewingProduct) return;
+    setIsApproving(true);
+    try {
+      const sp = parseFloat(approvalSellingPrice);
+      const mk = parseFloat(approvalMarkup);
+      await approveDirectSellingProduct(reviewingProduct.id, {
+        sellingPrice: Number.isFinite(sp) && sp >= 0 ? sp : undefined,
+        markupPercent: !approvalSellingPrice && Number.isFinite(mk) && mk >= 0 ? mk : undefined,
+        allowVendorAutoLoad: approvalAutoLoad,
+        note: approvalNote.trim() || undefined,
+      });
+      toast({
+        title: 'Product Approved & Live',
+        description: `"${reviewingProduct.name}" is now live in the store catalog.`,
+      });
+      setReviewingProduct(null);
+      await loadData();
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Approval Failed', description: error.message });
+    } finally {
+      setIsApproving(false);
     }
   };
 
@@ -1357,9 +1402,9 @@ export default function DirectSellingPage() {
                       <Button 
                         size="sm" 
                         className="flex-1 h-8 sm:h-9 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/20"
-                        onClick={() => handleApprove(product.id)}
+                        onClick={() => handleApprove(product.id, product)}
                       >
-                        <Check className="w-3.5 h-3.5 mr-1" /> Approve
+                        <Check className="w-3.5 h-3.5 mr-1" /> {Array.isArray((product as any).priceMatrix) && (product as any).priceMatrix.length > 0 ? 'Review & Approve' : 'Approve'}
                       </Button>
                       <Button 
                         size="sm" 
@@ -1412,6 +1457,202 @@ export default function DirectSellingPage() {
             </Button>
         </div>
       )}
+
+      {/* Matrix Review & Approval Dialog */}
+      <Dialog open={!!reviewingProduct} onOpenChange={(open) => { if (!open) setReviewingProduct(null); }}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto rounded-[2rem] p-6">
+          {reviewingProduct && (() => {
+            const matrixRows: any[] = Array.isArray((reviewingProduct as any).priceMatrix)
+              ? (reviewingProduct as any).priceMatrix
+              : [];
+            const attrKeys = Array.from(
+              new Set(matrixRows.flatMap((r) => Object.keys(r.attributes || {})))
+            );
+            const vendorMinCost = parseFloat(String(reviewingProduct.costPrice || reviewingProduct.basePrice || '0')) || 0;
+
+            return (
+              <div className="space-y-5">
+                <DialogHeader>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <Badge className="bg-indigo-100 text-indigo-700 border-0 text-[10px] font-bold mb-1">
+                        v{(reviewingProduct as any).version || 1} · Matrix Submission
+                      </Badge>
+                      <DialogTitle className="text-xl font-black">{reviewingProduct.name}</DialogTitle>
+                      <DialogDescription className="text-xs">
+                        {reviewingProduct.category} · Submitted by {reviewingProduct.printer?.companyName || reviewingProduct.printer?.fullName || 'Vendor'}
+                      </DialogDescription>
+                    </div>
+                  </div>
+                </DialogHeader>
+
+                {matrixRows.length > 0 && (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#091642] text-white whitespace-nowrap">
+                          <th className="p-2.5 text-left">Group</th>
+                          {attrKeys.map((k) => (
+                            <th key={k} className="p-2.5 text-left">{k}</th>
+                          ))}
+                          <th className="p-2.5 text-center">Base (₹)</th>
+                          <th className="p-2.5 text-center">MOQ</th>
+                          <th className="p-2.5 text-center">Pkg (₹)</th>
+                          <th className="p-2.5 text-center">GST</th>
+                          <th className="p-2.5 text-center">HSN</th>
+                          <th className="p-2.5 text-center">Dispatch</th>
+                          <th className="p-2.5 text-center bg-indigo-900">Final (₹)</th>
+                          <th className="p-2.5 text-center">Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {matrixRows.map((row: any, idx: number) => (
+                          <tr key={row.rowId || idx}>
+                            <td className="p-2 font-bold">{row.groupName || '—'}</td>
+                            {attrKeys.map((k) => (
+                              <td key={k} className="p-2">{row.attributes?.[k] || '—'}</td>
+                            ))}
+                            <td className="p-2 text-center tabular-nums">₹{row.basePrice || '0'}</td>
+                            <td className="p-2 text-center tabular-nums">{row.moq || '1'}</td>
+                            <td className="p-2 text-center tabular-nums">₹{row.packagingCost || '0'}</td>
+                            <td className="p-2 text-center">{row.gstPercentage || '—'}</td>
+                            <td className="p-2 text-center">{row.hsnCode || '—'}</td>
+                            <td className="p-2 text-center">{row.dispatchDuration || '—'}</td>
+                            <td className="p-2 text-center font-black text-indigo-800 bg-indigo-50/70 tabular-nums">
+                              ₹{row.finalPrice || row.basePrice || '0'}
+                            </td>
+                            <td className="p-2 text-center tabular-nums">{row.stock || '0'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Printable / Photo / Text Options Summary */}
+                {(() => {
+                  const specs: any = (reviewingProduct as any).specifications || {};
+                  const hasCustom = specs.isPrintable || specs.photoAllowed || reviewingProduct.textAllowed || specs.printType || specs.printArea;
+                  if (!hasCustom) return null;
+                  return (
+                    <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-2">
+                      <p className="text-[11px] font-black uppercase tracking-wider text-indigo-900">
+                        Printable &amp; Personalization Details
+                      </p>
+                      <div className="flex flex-wrap gap-2 text-[11px]">
+                        {specs.isPrintable && (
+                          <Badge className="bg-indigo-600 text-white border-0">Printable</Badge>
+                        )}
+                        {specs.photoAllowed && (
+                          <Badge className="bg-sky-100 text-sky-800 border-0">
+                            Photo Upload (Max {specs.maxPhotos || 1})
+                          </Badge>
+                        )}
+                        {reviewingProduct.textAllowed && (
+                          <Badge className="bg-violet-100 text-violet-800 border-0">
+                            Custom Text (Max {specs.maxTextLength || 50} chars)
+                          </Badge>
+                        )}
+                        {specs.printType && (
+                          <Badge variant="outline" className="bg-white">Print Type: {specs.printType}</Badge>
+                        )}
+                        {specs.printArea && (
+                          <Badge variant="outline" className="bg-white">Print Area: {specs.printArea}</Badge>
+                        )}
+                        {specs.allowedFileFormats && (
+                          <Badge variant="outline" className="bg-white">Formats: {specs.allowedFileFormats}</Badge>
+                        )}
+                      </div>
+                      {specs.customizationNotes && (
+                        <p className="text-xs text-slate-600">{specs.customizationNotes}</p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Admin Approval Criteria */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-600">
+                      Optional Markup % (on ₹{vendorMinCost.toFixed(2)})
+                    </Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={approvalMarkup}
+                      onChange={(e) => {
+                        setApprovalMarkup(e.target.value);
+                        const mk = parseFloat(e.target.value);
+                        if (Number.isFinite(mk) && mk >= 0) {
+                          setApprovalSellingPrice((vendorMinCost * (1 + mk / 100)).toFixed(2));
+                        }
+                      }}
+                      placeholder="e.g., 15"
+                      className="h-9 rounded-xl bg-white text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-slate-600">
+                      Platform Selling Price (₹)
+                    </Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={approvalSellingPrice}
+                      onChange={(e) => setApprovalSellingPrice(e.target.value)}
+                      className="h-9 rounded-xl bg-white text-xs font-bold"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between bg-white px-3.5 py-2 rounded-xl border border-slate-200">
+                    <div>
+                      <span className="text-[11px] font-bold text-slate-800 block">Allow Auto-Load</span>
+                      <span className="text-[10px] text-slate-500">Other vendors can reuse setup</span>
+                    </div>
+                    <Switch checked={approvalAutoLoad} onCheckedChange={setApprovalAutoLoad} />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-bold text-slate-600">Admin Note (Optional)</Label>
+                  <Input
+                    value={approvalNote}
+                    onChange={(e) => setApprovalNote(e.target.value)}
+                    placeholder="Approved after quality and pricing verification..."
+                    className="rounded-xl text-xs"
+                  />
+                </div>
+
+                <DialogFooter className="gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const p = reviewingProduct;
+                      setReviewingProduct(null);
+                      setRejectingProduct(p);
+                      setRejectionReason('');
+                    }}
+                    className="rounded-full text-rose-600 border-rose-200 hover:bg-rose-50"
+                  >
+                    Reject Instead
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={isApproving}
+                    onClick={handleConfirmReviewApprove}
+                    className="rounded-full px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  >
+                    {isApproving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Check className="w-4 h-4 mr-1.5" />}
+                    Approve &amp; Go Live
+                  </Button>
+                </DialogFooter>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       {/* Rejection Dialog */}
       <Dialog open={!!rejectingProduct} onOpenChange={(open) => { if (!open) setRejectingProduct(null); }}>
