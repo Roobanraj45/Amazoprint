@@ -386,7 +386,10 @@ export default function FlexibleDirectProductEditPage() {
     const updated = [...watchAttributes];
     updated[attrIdx] = {
       ...currentAttr,
-      options: currentAttr.options.filter((o: string) => o !== optToRemove)
+      options: currentAttr.options.filter((o: any) => {
+        const label = typeof o === 'string' ? o : String(o?.name || o?.value || '');
+        return label !== optToRemove;
+      })
     };
     setValue('attributes', updated);
     generateVariationsMatrix(updated);
@@ -1038,32 +1041,36 @@ export default function FlexibleDirectProductEditPage() {
 
                         {/* Interactive Tag Chips */}
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {attr.options.map((opt: string) => (
-                            <span key={opt} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 shadow-2xs">
-                              {attr.name.toLowerCase().includes('color') && (
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full border border-black/20 inline-block"
-                                  style={{
-                                    backgroundColor: opt.toLowerCase().includes('black') ? '#111'
-                                      : opt.toLowerCase().includes('white') ? '#fff'
-                                      : opt.toLowerCase().includes('navy') || opt.toLowerCase().includes('blue') ? '#1d4ed8'
-                                      : opt.toLowerCase().includes('red') || opt.toLowerCase().includes('maroon') ? '#b91c1c'
-                                      : opt.toLowerCase().includes('green') ? '#15803d'
-                                      : opt.toLowerCase().includes('gold') || opt.toLowerCase().includes('yellow') ? '#eab308'
-                                      : '#6366f1'
-                                  }}
-                                />
-                              )}
-                              {opt}
-                              <button
-                                type="button"
-                                onClick={() => removeOptionFromAttribute(attrIdx, opt)}
-                                className="text-slate-400 hover:text-rose-500 ml-0.5"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </span>
-                          ))}
+                          {(attr.options || []).map((opt: any, optIdx: number) => {
+                            const optLabel = typeof opt === 'string' ? opt : String(opt?.name || opt?.value || `Option ${optIdx + 1}`);
+                            const optKey = typeof opt === 'object' && opt?.id ? String(opt.id) : `${attr.id || attrIdx}-${optLabel}-${optIdx}`;
+                            return (
+                              <span key={optKey} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 shadow-2xs">
+                                {attr.name.toLowerCase().includes('color') || attr.name.toLowerCase().includes('colour') ? (
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full border border-black/20 inline-block"
+                                    style={{
+                                      backgroundColor: optLabel.toLowerCase().includes('black') ? '#111'
+                                        : optLabel.toLowerCase().includes('white') ? '#fff'
+                                        : optLabel.toLowerCase().includes('navy') || optLabel.toLowerCase().includes('blue') ? '#1d4ed8'
+                                        : optLabel.toLowerCase().includes('red') || optLabel.toLowerCase().includes('maroon') ? '#b91c1c'
+                                        : optLabel.toLowerCase().includes('green') ? '#15803d'
+                                        : optLabel.toLowerCase().includes('gold') || optLabel.toLowerCase().includes('yellow') ? '#eab308'
+                                        : '#6366f1'
+                                    }}
+                                  />
+                                ) : null}
+                                {optLabel}
+                                <button
+                                  type="button"
+                                  onClick={() => removeOptionFromAttribute(attrIdx, optLabel)}
+                                  className="text-slate-400 hover:text-rose-500 ml-0.5"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            );
+                          })}
 
                           <input
                             placeholder="+ Type option & press Enter"
